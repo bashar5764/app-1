@@ -1,4 +1,4 @@
-name: Android CI
+name: Android CI & Release
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -42,7 +45,50 @@ jobs:
           fi
           echo "Verified: Zero INTERNET permission in release APK manifest."
 
-      - name: Upload APKs
+      - name: Prepare Release APK & SHA-256 Checksum
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/OpenMoney-${TAG}.apk"
+          (cd release-assets && sha256sum "OpenMoney-${TAG}.apk" > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Publish GitHub Release with APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cat > release-assets/RELEASE_NOTES.md <<EOF
+          ## OpenMoney ${TAG}
+
+          Free, open-source (**GPL-3.0**), **100% offline** Android personal finance & budget manager inspired by 1Money — with **zero \`INTERNET\` permission**.
+
+          ### Installation
+          1. Download **\`OpenMoney-${TAG}.apk\`** (Android 8.0+ / API 26+, signed & ready to install).
+          2. Open the APK on your Android device and allow installation if prompted.
+          3. Optional: verify the APK hash against \`SHA256SUMS.txt\`.
+
+          ### Highlights
+          - **1Money-Style 5-Tab Workflow**: Accounts, Categories (central donut chart + 1-tap built-in calculator numpad), Transactions (List + Monthly Calendar Grid), Budget, and Overview.
+          - **Exact Ledger Integrity**: Integer minor-unit / \`BigDecimal\` math with atomic balance updates and one-tap **Verify & Repair Balances** (\`recalculateBalances()\`).
+          - **Accounts, Savings Goals, Credit Cards & Per-Person Debts**: Regular accounts, savings goals with progress bars, credit cards with limits & due-day reminders, and a Per-Person Debt/IOU ledger supporting both real account movements and note-only IOUs.
+          - **Unlimited Categories, Subcategories, Tags, Splits & Local Receipts**: Split one payment across multiple categories and attach locally stored receipt photos.
+          - **160+ World Currencies + Custom Currencies & Manual Exchange Rates**: Full multi-currency support with zero network access.
+          - **Smart Budgets & Daily Safe-to-Spend**: Overall & category budgets, Daily/Weekly/Biweekly/Monthly cycles, custom payday start-of-month, rollover, and 80%/100% alerts.
+          - **Recurring & Scheduled Transactions**: Auto-post and Remind-to-confirm modes via WorkManager.
+          - **Backup, 1Money Migration & Offline PDF Reports**: Plain JSON, **AES-256-GCM** password-encrypted backups, raw SQLite export, scheduled local SAF auto-backups with retention, CSV export/import, direct **1Money CSV Importer**, and native offline PDF reports.
+          - **Security, Widgets, Themes & Languages**: PIN + Biometric lock, Privacy Mode, \`FLAG_SECURE\`, Jetpack Glance home screen widgets & launcher shortcuts, Light/Dark/AMOLED/Material You themes, and **English + Arabic (full RTL)**.
+          EOF
+          sed -i 's/^          //' release-assets/RELEASE_NOTES.md
+          gh release create "${TAG}" \
+            "release-assets/OpenMoney-${TAG}.apk" \
+            "release-assets/SHA256SUMS.txt" \
+            --title "OpenMoney ${TAG}" \
+            --notes-file release-assets/RELEASE_NOTES.md
+
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: openmoney-apks
