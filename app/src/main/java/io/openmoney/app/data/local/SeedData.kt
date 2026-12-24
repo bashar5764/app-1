@@ -101,12 +101,18 @@ object SeedData {
                         sortOrder = 1
                     )
                 )
+                val baseInfo = io.openmoney.app.core.money.CurrencyCatalog.find(baseCurrency)
+                val targetMajor = when (baseInfo.decimals) {
+                    0 -> java.math.BigDecimal("1000000")
+                    else -> java.math.BigDecimal("1000")
+                }
+                val defaultGoalMinor = io.openmoney.app.core.money.MoneyMath.toMinorUnits(targetMajor, baseInfo.decimals)
                 accountDao.insert(
                     AccountEntity(
                         name = if (isArabic) "صندوق الطوارئ" else "Emergency Savings",
                         type = AccountType.SAVINGS,
                         currencyCode = baseCurrency,
-                        targetAmountMinor = 100_000L,
+                        targetAmountMinor = defaultGoalMinor,
                         iconKey = "savings",
                         colorHex = 0xFF00897BL,
                         sortOrder = 2

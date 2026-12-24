@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -260,7 +262,7 @@ fun SettingsScreen(
                         ) {
                             Text("1 ${rate.fromCurrency} = ${rate.rateDecimal} ${rate.toCurrency}", style = MaterialTheme.typography.bodySmall)
                             IconButton(onClick = { onDeleteExchangeRate(rate) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -284,7 +286,7 @@ fun SettingsScreen(
                         ) {
                             Text("${cc.code} (${cc.symbol}) — ${cc.name}", style = MaterialTheme.typography.bodySmall)
                             IconButton(onClick = { onDeleteCustomCurrency(cc.code) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -321,7 +323,7 @@ fun SettingsScreen(
                                 )
                             }
                             IconButton(onClick = { onDeleteRecurringRule(rule) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -493,13 +495,16 @@ fun SettingsScreen(
             onDismissRequest = { showPinDialog = false },
             title = { Text(stringResource(R.string.set_pin)) },
             text = {
-                OutlinedTextField(
-                    value = pinInput,
-                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it },
-                    label = { Text("4–6 digits") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it },
+                        label = { Text("4–6") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -521,13 +526,16 @@ fun SettingsScreen(
             onDismissRequest = { showEncryptPasswordDialog = false },
             title = { Text(stringResource(R.string.export_encrypted_backup)) },
             text = {
-                OutlinedTextField(
-                    value = pw,
-                    onValueChange = { pw = it },
-                    label = { Text(stringResource(R.string.backup_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = { pw = it },
+                        label = { Text(stringResource(R.string.backup_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -550,13 +558,16 @@ fun SettingsScreen(
             onDismissRequest = { pendingDecryptUri = null },
             title = { Text(stringResource(R.string.import_encrypted_backup)) },
             text = {
-                OutlinedTextField(
-                    value = pw,
-                    onValueChange = { pw = it },
-                    label = { Text(stringResource(R.string.backup_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = { pw = it },
+                        label = { Text(stringResource(R.string.backup_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -618,10 +629,13 @@ private fun AddExchangeRateDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.exchange_rates)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = from, onValueChange = { from = it.uppercase() }, label = { Text("From Currency (e.g. USD)") }, singleLine = true)
-                OutlinedTextField(value = to, onValueChange = { to = it.uppercase() }, label = { Text("To Currency (e.g. SYP)") }, singleLine = true)
-                OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("1 From = ? To") }, singleLine = true)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = from, onValueChange = { from = it.uppercase() }, label = { Text(stringResource(R.string.from_currency_hint)) }, singleLine = true)
+                OutlinedTextField(value = to, onValueChange = { to = it.uppercase() }, label = { Text(stringResource(R.string.to_currency_hint)) }, singleLine = true)
+                OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("1 $from = ? $to") }, singleLine = true)
             }
         },
         confirmButton = {
@@ -650,10 +664,13 @@ private fun AddCustomCurrencyDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.custom_currencies)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(8) }, label = { Text("Code (e.g. GOLD)") }, singleLine = true)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(8) }, label = { Text(stringResource(R.string.currency_code_hint)) }, singleLine = true)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
-                OutlinedTextField(value = symbol, onValueChange = { symbol = it }, label = { Text("Symbol") }, singleLine = true)
+                OutlinedTextField(value = symbol, onValueChange = { symbol = it }, label = { Text(stringResource(R.string.currency_symbol)) }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Decimals: $decimals")
                     OutlinedButton(onClick = { decimals = (decimals - 1).coerceAtLeast(0) }) { Text("-") }
@@ -687,21 +704,38 @@ private fun AddRecurringRuleDialog(
     var frequency by remember { mutableStateOf(RecurrenceFrequency.MONTHLY) }
     var autoPost by remember { mutableStateOf(true) }
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id ?: 0L) }
-    val matchingCats = categories.filter {
-        it.kind == if (txType == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
+    val matchingCats = remember(categories, txType) {
+        val targetKind = if (txType == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
+        categories.filter {
+            it.kind == targetKind &&
+                it.parentId == null && !it.isArchived
+        }
     }
-    var selectedCategoryId by remember { mutableStateOf(matchingCats.firstOrNull()?.id) }
+    var selectedCategoryId by remember(txType) { mutableStateOf(matchingCats.firstOrNull()?.id) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_recurring)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
                 OutlinedTextField(value = amountText, onValueChange = { amountText = it }, label = { Text("${stringResource(R.string.amount)} (${baseCurrency.code})") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(TransactionType.EXPENSE to R.string.expense, TransactionType.INCOME to R.string.income).forEach { (t, res) ->
-                        FilterChip(selected = txType == t, onClick = { txType = t }, label = { Text(stringResource(res)) })
+                        FilterChip(
+                            selected = txType == t,
+                            onClick = {
+                                txType = t
+                                val nextKind = if (t == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
+                                selectedCategoryId = categories.firstOrNull {
+                                    it.kind == nextKind && it.parentId == null && !it.isArchived
+                                }?.id
+                            },
+                            label = { Text(stringResource(res)) }
+                        )
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -718,7 +752,7 @@ private fun AddRecurringRuleDialog(
                 }
                 if (matchingCats.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        matchingCats.take(6).forEach { cat ->
+                        matchingCats.forEach { cat ->
                             FilterChip(selected = selectedCategoryId == cat.id, onClick = { selectedCategoryId = cat.id }, label = { Text(cat.name) })
                         }
                     }

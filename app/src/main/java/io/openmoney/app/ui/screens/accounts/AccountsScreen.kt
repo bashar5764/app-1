@@ -78,6 +78,7 @@ fun AccountsScreen(
     persons: List<PersonWithBalance>,
     totalNetWorthBaseMinor: Long,
     perCurrencyTotals: Map<String, Long>,
+    missingRateCurrencies: Set<String> = emptySet(),
     baseCurrency: CurrencyInfo,
     customCurrencies: List<CurrencyInfo>,
     privacyMode: Boolean,
@@ -103,7 +104,10 @@ fun AccountsScreen(
     var showAddAccount by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var showAddPerson by remember { mutableStateOf(false) }
-    var activePersonForEntry by remember { mutableStateOf<PersonWithBalance?>(null) }
+    var activePersonId by remember { mutableStateOf<Long?>(null) }
+    val activePersonForEntry = remember(activePersonId, persons) {
+        activePersonId?.let { id -> persons.firstOrNull { it.person.id == id } }
+    }
 
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
     val regularAccounts = remember(activeAccounts) { activeAccounts.filter { it.type == AccountType.REGULAR } }
@@ -140,6 +144,13 @@ fun AccountsScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    if (missingRateCurrencies.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.missing_rate_warning, missingRateCurrencies.joinToString(", ")),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     if (perCurrencyTotals.size > 1) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -242,7 +253,7 @@ fun AccountsScreen(
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Card(
-                    onClick = { activePersonForEntry = p },
+                    onClick = { activePersonId = p.person.id },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth()
@@ -336,14 +347,14 @@ fun AccountsScreen(
                     moveMoney,
                     accId
                 )
-                activePersonForEntry = null
+                activePersonId = null
             },
             onDeleteEntry = onDeletePersonEntry,
             onDeletePerson = {
                 onDeletePerson(personWithBalance.person)
-                activePersonForEntry = null
+                activePersonId = null
             },
-            onDismiss = { activePersonForEntry = null }
+            onDismiss = { activePersonId = null }
         )
     }
 }
@@ -554,6 +565,13 @@ private fun AccountEditDialog(
                 ) {
                     Text("${stringResource(R.string.currency)}: ${currInfo.code} (${currInfo.symbol})")
                 }
+                if (account != null) {
+                    Text(
+                        text = stringResource(R.string.currency_locked_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(
                     value = initialText,
                     onValueChange = { initialText = it },
@@ -655,7 +673,10 @@ private fun AddPersonDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_person)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -782,14 +803,14 @@ private fun PersonDebtDialog(
                             FilterChip(
                                 selected = selectedAccountId == acc.id,
                                 onClick = { selectedAccountId = acc.id },
-                                label = { Text(acc.name) }
+                                label = { Text("${acc.name} (${acc.currencyCode})") }
                             )
                         }
                     }
                 }
                 if (personWithBalance.entries.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
-                    personWithBalance.entries.take(6).forEach { entry ->
+                    personWithBalance.entries.forEach { entry ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -805,7 +826,7 @@ private fun PersonDebtDialog(
                                 }
                             }
                             IconButton(onClick = { onDeleteEntry(entry.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), modifier = Modifier.size(18.dp))
                             }
                         }
                     }

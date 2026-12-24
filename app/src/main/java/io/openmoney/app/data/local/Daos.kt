@@ -25,6 +25,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE LOWER(name) = LOWER(:name) LIMIT 1")
     suspend fun findByName(name: String): AccountEntity?
 
+    @Query("SELECT * FROM accounts WHERE LOWER(name) = LOWER(:name) AND UPPER(currencyCode) = UPPER(:currencyCode) LIMIT 1")
+    suspend fun findByNameAndCurrency(name: String, currencyCode: String): AccountEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(account: AccountEntity): Long
 
@@ -60,6 +63,12 @@ interface CategoryDao {
 
     @Query("SELECT * FROM categories WHERE id = :id")
     suspend fun getById(id: Long): CategoryEntity?
+
+    @Query("SELECT * FROM categories WHERE parentId = :parentId")
+    suspend fun getSubcategories(parentId: Long): List<CategoryEntity>
+
+    @Query("DELETE FROM categories WHERE parentId = :parentId")
+    suspend fun deleteSubcategories(parentId: Long)
 
     @Query("SELECT * FROM categories WHERE LOWER(name) = LOWER(:name) AND kind = :kind AND parentId IS NULL LIMIT 1")
     suspend fun findTopLevelByName(name: String, kind: CategoryKind): CategoryEntity?
@@ -124,6 +133,18 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
 
+    @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :accountId OR toAccountId = :accountId")
+    suspend fun countForAccount(accountId: Long): Int
+
+    @Query("SELECT * FROM transactions WHERE accountId = :accountId OR toAccountId = :accountId")
+    suspend fun getForAccount(accountId: Long): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET categoryId = NULL, subcategoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun clearCategory(categoryId: Long)
+
+    @Query("UPDATE transactions SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
+    suspend fun clearSubcategory(subcategoryId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(tx: TransactionEntity): Long
 
@@ -158,6 +179,9 @@ interface TransactionDao {
     @Query("DELETE FROM split_items WHERE transactionId = :txId")
     suspend fun deleteSplitItemsForTransaction(txId: Long)
 
+    @Query("UPDATE split_items SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
+    suspend fun clearSplitSubcategory(subcategoryId: Long)
+
     @Query("DELETE FROM split_items")
     suspend fun deleteAllSplitItems()
 
@@ -188,6 +212,12 @@ interface BudgetDao {
 
     @Query("SELECT * FROM budgets ORDER BY id ASC")
     suspend fun getAllBudgets(): List<BudgetEntity>
+
+    @Query("SELECT * FROM budgets WHERE categoryId IS NULL AND isActive = 1 ORDER BY id ASC LIMIT 1")
+    suspend fun getActiveOverallBudget(): BudgetEntity?
+
+    @Query("DELETE FROM budgets WHERE categoryId = :categoryId")
+    suspend fun deleteByCategoryId(categoryId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(budget: BudgetEntity): Long
@@ -311,6 +341,9 @@ interface PersonDao {
 
     @Query("SELECT * FROM person_entries WHERE id = :id")
     suspend fun getEntryById(id: Long): PersonEntryEntity?
+
+    @Query("SELECT * FROM person_entries WHERE transactionId = :txId LIMIT 1")
+    suspend fun getEntryByTransactionId(txId: Long): PersonEntryEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntry(entry: PersonEntryEntity): Long

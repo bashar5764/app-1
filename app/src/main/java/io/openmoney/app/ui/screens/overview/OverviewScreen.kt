@@ -134,22 +134,25 @@ fun OverviewScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SummaryStat(
                             label = stringResource(R.string.income),
                             value = MoneyMath.format(periodIncomeMinor, baseCurrency, privacyHidden = privacyMode),
-                            color = financeColors.income
+                            color = financeColors.income,
+                            modifier = Modifier.weight(1f)
                         )
                         SummaryStat(
                             label = stringResource(R.string.expense),
                             value = MoneyMath.format(periodExpenseMinor, baseCurrency, privacyHidden = privacyMode),
-                            color = financeColors.expense
+                            color = financeColors.expense,
+                            modifier = Modifier.weight(1f)
                         )
                         SummaryStat(
                             label = stringResource(R.string.net_cashflow),
                             value = MoneyMath.format(netFlow, baseCurrency, showSign = true, privacyHidden = privacyMode),
-                            color = if (netFlow >= 0L) financeColors.income else financeColors.expense
+                            color = if (netFlow >= 0L) financeColors.income else financeColors.expense,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -173,12 +176,24 @@ fun OverviewScreen(
                             selected = breakdownKind == CategoryKind.EXPENSE,
                             onClick = { breakdownKind = CategoryKind.EXPENSE },
                             shape = SegmentedButtonDefaults.itemShape(0, 2)
-                        ) { Text(stringResource(R.string.spending_by_category)) }
+                        ) {
+                            Text(
+                                stringResource(R.string.spending_by_category),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
                         SegmentedButton(
                             selected = breakdownKind == CategoryKind.INCOME,
                             onClick = { breakdownKind = CategoryKind.INCOME },
                             shape = SegmentedButtonDefaults.itemShape(1, 2)
-                        ) { Text(stringResource(R.string.income_by_category)) }
+                        ) {
+                            Text(
+                                stringResource(R.string.income_by_category),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     DonutChart(
                         slices = donutSlices,
@@ -199,9 +214,13 @@ fun OverviewScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = row.subcategories.isNotEmpty()) {
-                        expandedCategoryId = if (isExpanded) null else row.category.id
-                    }
+                    .then(
+                        if (row.subcategories.isNotEmpty()) {
+                            Modifier.clickable {
+                                expandedCategoryId = if (isExpanded) null else row.category.id
+                            }
+                        } else Modifier
+                    )
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -224,7 +243,12 @@ fun OverviewScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(row.category.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                row.category.name,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                             Text(
                                 "${(row.shareFraction * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall,
@@ -238,7 +262,7 @@ fun OverviewScreen(
                         if (row.subcategories.isNotEmpty()) {
                             Icon(
                                 imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null
+                                contentDescription = stringResource(R.string.subcategory_breakdown)
                             )
                         }
                     }
@@ -298,9 +322,27 @@ fun OverviewScreen(
 }
 
 @Composable
-private fun SummaryStat(label: String, value: String, color: Color) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = color)
+private fun SummaryStat(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
     }
 }

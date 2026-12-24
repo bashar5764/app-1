@@ -3,7 +3,9 @@ package io.openmoney.app.core.period
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -48,12 +50,14 @@ data class DatePeriod(
                 }
             }
             PeriodType.YEAR -> startDate.year.toString()
-            PeriodType.ALL -> "All Time"
+            PeriodType.ALL -> if (locale.language == "ar") "كل الوقت" else "All Time"
         }
     }
 }
 
 object PeriodCalculator {
+    private val biweekEpoch = LocalDate.of(1970, 1, 5) // Monday
+
     fun currentPeriod(
         type: PeriodType,
         anchor: LocalDate = LocalDate.now(),
@@ -68,7 +72,10 @@ object PeriodCalculator {
                 DatePeriod(type, start, start.plusDays(6))
             }
             PeriodType.BIWEEK -> {
-                val start = anchor.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+                val epochStart = biweekEpoch.with(TemporalAdjusters.nextOrSame(firstDayOfWeek))
+                val daysSince = ChronoUnit.DAYS.between(epochStart, anchor)
+                val bucketIndex = Math.floorDiv(daysSince, 14L)
+                val start = epochStart.plusDays(bucketIndex * 14L)
                 DatePeriod(type, start, start.plusDays(13))
             }
             PeriodType.MONTH -> {
@@ -146,4 +153,28 @@ object PeriodCalculator {
 
     fun epochMillisToLocalDate(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
         Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+
+    /**
+     * Material 3 DatePicker emits UTC midnight for the selected calendar date.
+     * Convert that calendar date to local midday so western timezones never shift back a day.
+     */
+    fun utcDateMillisToLocalMillis(
+        utcDateMillis: Long,
+        existingLocalMillis: Long? = null,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val selectedDate = Instant.ofEpochMilli(utcDateMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        val time = existingLocalMillis?.let {
+            Instant.ofEpochMilli(it).atZone(zoneId).toLocalTime()
+        } ?: LocalTime.NOON
+        return selectedDate.atTime(time).atZone(zoneId).toInstant().toEpochMilli()
+    }
+
+    fun localMillisToUtcMidnightMillis(
+        localMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val localDate = epochMillisToLocalDate(localMillis, zoneId)
+        return localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
 }

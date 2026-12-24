@@ -49,14 +49,13 @@ class RecurringTransactionWorker(
             )
         }
 
-        // Notify for credit cards due today or within 2 days
+        // Notify for credit cards due today or within 2 days (handles month-end wraparound)
         val today = LocalDate.now()
         val activeAccounts = container.financeRepository.observeActiveAccounts().first()
         activeAccounts
             .filter { it.type == AccountType.CREDIT_CARD && it.dueDayOfMonth != null }
             .forEach { card ->
-                val dueDay = card.dueDayOfMonth!!.coerceIn(1, today.lengthOfMonth())
-                val diff = dueDay - today.dayOfMonth
+                val diff = daysUntilDueDay(today, card.dueDayOfMonth!!)
                 if (diff in 0..2 && card.currentBalanceMinor < 0L) {
                     val curr = CurrencyCatalog.find(card.currencyCode, customCurrencies)
                     val owed = MoneyMath.format(-card.currentBalanceMinor, curr)
@@ -110,6 +109,18 @@ class RecurringTransactionWorker(
 
     companion object {
         private const val WORK_NAME = "openmoney_recurring_check"
+
+        fun daysUntilDueDay(today: LocalDate, dueDayOfMonth: Int): Int {
+            val safeDueThisMonth = dueDayOfMonth.coerceIn(1, today.lengthOfMonth())
+            val thisMonthDue = today.withDayOfMonth(safeDueThisMonth)
+            val nextDue = if (!thisMonthDue.isBefore(today)) {
+                thisMonthDue
+            } else {
+                val nextMonth = today.plusMonths(1)
+                nextMonth.withDayOfMonth(dueDayOfMonth.coerceIn(1, nextMonth.lengthOfMonth()))
+            }
+            return java.time.temporal.ChronoUnit.DAYS.between(today, nextDue).toInt()
+        }
 
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<RecurringTransactionWorker>(6, TimeUnit.HOURS).build()

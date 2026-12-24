@@ -38,6 +38,7 @@ class LedgerRepository(
     private val accountDao = db.accountDao()
     private val txDao = db.transactionDao()
     private val personDao = db.personDao()
+    private val currencyDao = db.currencyDao()
 
     suspend fun saveAccount(account: AccountEntity): Long {
         return db.withTransaction {
@@ -48,9 +49,14 @@ class LedgerRepository(
                 if (existing == null) {
                     accountDao.insert(account.copy(currentBalanceMinor = account.initialBalanceMinor))
                 } else {
+                    val hasHistory = txDao.countForAccount(account.id) > 0
+                    val safeCurrency = if (hasHistory) existing.currencyCode else account.currencyCode
                     val initialDelta = account.initialBalanceMinor - existing.initialBalanceMinor
                     accountDao.update(
-                        account.copy(currentBalanceMinor = existing.currentBalanceMinor + initialDelta)
+                        account.copy(
+                            currencyCode = safeCurrency,
+                            currentBalanceMinor = existing.currentBalanceMinor + initialDelta
+                        )
                     )
                     account.id
                 }
@@ -66,10 +72,19 @@ class LedgerRepository(
     }
 
     suspend fun deleteAccount(accountId: Long) {
+        val receiptsToDelete = mutableListOf<String>()
         db.withTransaction {
             val existing = accountDao.getById(accountId) ?: return@withTransaction
+            val linkedTxs = txDao.getForAccount(accountId)
+            for (tx in linkedTxs) {
+                applyTransactionEffect(tx, reverse = true)
+                personDao.getEntryByTransactionId(tx.id)?.let { personDao.deleteEntry(it) }
+                tx.receiptPath?.let { receiptsToDelete += it }
+                txDao.delete(tx)
+            }
             accountDao.delete(existing)
         }
+        receiptsToDelete.forEach { receiptStorage?.deleteReceipt(it) }
     }
 
     /**
@@ -166,6 +181,7 @@ class LedgerRepository(
         db.withTransaction {
             val existing = txDao.getById(transactionId) ?: return@withTransaction
             applyTransactionEffect(existing, reverse = true)
+            personDao.getEntryByTransactionId(existing.id)?.let { personDao.deleteEntry(it) }
             receiptToDelete = existing.receiptPath
             txDao.delete(existing)
         }
@@ -202,9 +218,9 @@ class LedgerRepository(
     /**
      * Records a Per-Person Debt/IOU entry.
      * - [DebtDirection.THEY_OWE]: You lent money (or they owe you more). If [moveMoney] is true,
-     *   deducts [amountMinor] from [accountId] via a [TransactionType.DEBT_OUT] ledger entry.
+     *   deducts the amount (converted to the account's currency if needed) from [accountId] via a [TransactionType.DEBT_OUT] ledger entry.
      * - [DebtDirection.I_OWE]: You borrowed money (or they repaid you). If [moveMoney] is true,
-     *   adds [amountMinor] to [accountId] via a [TransactionType.DEBT_IN] ledger entry.
+     *   adds the amount (converted to the account's currency if needed) to [accountId] via a [TransactionType.DEBT_IN] ledger entry.
      * Neither counts as Income or Expense in reports/budgets!
      */
     suspend fun recordPersonEntry(
@@ -216,12 +232,42 @@ class LedgerRepository(
         dueDateMillis: Long? = null,
         note: String = "",
         moveMoney: Boolean = true,
-        accountId: Long? = null
+        accountId: Long? = null,
+        accountAmountMinor: Long? = null
     ): Long {
         require(amountMinor > 0L) { "Debt entry amount must be positive" }
         return db.withTransaction {
             var linkedTxId: Long? = null
+            var effectiveAccountId: Long? = null
             if (moveMoney && accountId != null) {
+                val account = accountDao.getById(accountId)
+                    ?: throw IllegalArgumentException("Account $accountId not found")
+                val entryCurrCode = currencyCode.uppercase()
+                val accCurrCode = account.currencyCode.uppercase()
+                val txAmountMinor = when {
+                    entryCurrCode == accCurrCode -> amountMinor
+                    accountAmountMinor != null && accountAmountMinor > 0L -> accountAmountMinor
+                    else -> {
+                        val customInfos = currencyDao.getAllCustomCurrencies().map {
+                            io.openmoney.app.core.money.CurrencyInfo(it.code, it.name, it.symbol, it.decimals)
+                        }
+                        val rates = currencyDao.getAllExchangeRates().mapNotNull { r ->
+                            runCatching {
+                                (r.fromCurrency.uppercase() to r.toCurrency.uppercase()) to java.math.BigDecimal(r.rateDecimal)
+                            }.getOrNull()
+                        }.toMap()
+                        val rate = io.openmoney.app.core.money.MoneyMath.resolveRateOrNull(
+                            entryCurrCode,
+                            accCurrCode,
+                            rates
+                        ) ?: throw IllegalArgumentException(
+                            "Missing exchange rate from $entryCurrCode to $accCurrCode"
+                        )
+                        val srcCurr = io.openmoney.app.core.money.CurrencyCatalog.find(entryCurrCode, customInfos)
+                        val dstCurr = io.openmoney.app.core.money.CurrencyCatalog.find(accCurrCode, customInfos)
+                        io.openmoney.app.core.money.MoneyMath.convert(amountMinor, srcCurr.decimals, dstCurr.decimals, rate)
+                    }
+                }
                 val txType = when (direction) {
                     DebtDirection.THEY_OWE -> TransactionType.DEBT_OUT
                     DebtDirection.I_OWE -> TransactionType.DEBT_IN
@@ -238,8 +284,8 @@ class LedgerRepository(
                     tx = TransactionEntity(
                         type = txType,
                         accountId = accountId,
-                        amountMinor = amountMinor,
-                        currencyCode = currencyCode,
+                        amountMinor = txAmountMinor,
+                        currencyCode = accCurrCode,
                         timestamp = timestamp,
                         note = txNote,
                         personId = personId
@@ -247,18 +293,19 @@ class LedgerRepository(
                     splitItems = emptyList(),
                     tagIds = emptyList()
                 )
+                effectiveAccountId = accountId
             }
             personDao.insertEntry(
                 PersonEntryEntity(
                     personId = personId,
                     direction = direction,
                     amountMinor = amountMinor,
-                    currencyCode = currencyCode,
+                    currencyCode = currencyCode.uppercase(),
                     timestamp = timestamp,
                     dueDateMillis = dueDateMillis,
                     note = note,
-                    moveMoney = moveMoney && accountId != null,
-                    accountId = if (moveMoney) accountId else null,
+                    moveMoney = effectiveAccountId != null,
+                    accountId = effectiveAccountId,
                     transactionId = linkedTxId
                 )
             )

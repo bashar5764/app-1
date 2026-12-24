@@ -91,6 +91,7 @@ fun TransactionsScreen(
     tags: List<TagEntity>,
     recurringRules: List<RecurringRuleEntity>,
     customCurrencies: List<CurrencyInfo>,
+    exchangeRates: Map<Pair<String, String>, java.math.BigDecimal> = emptyMap(),
     baseCurrency: CurrencyInfo,
     privacyMode: Boolean,
     onPreviousPeriod: () -> Unit,
@@ -106,12 +107,13 @@ fun TransactionsScreen(
     var filterAccountId by remember { mutableStateOf<Long?>(null) }
     var filterType by remember { mutableStateOf<TransactionType?>(null) }
     var filterTagId by remember { mutableStateOf<Long?>(null) }
-    var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
+    var selectedCalendarDate by remember(period) { mutableStateOf<LocalDate?>(null) }
 
+    val catById = remember(categories) { categories.associateBy { it.id } }
     val startMillis = period.startEpochMillis()
     val endMillis = period.endEpochMillisExclusive()
 
-    val periodTxs = remember(transactions, startMillis, endMillis, searchQuery, filterAccountId, filterType, filterTagId) {
+    val periodTxs = remember(transactions, catById, startMillis, endMillis, searchQuery, filterAccountId, filterType, filterTagId) {
         val q = searchQuery.trim().lowercase()
         transactions.filter { item ->
             val tx = item.transaction
@@ -124,8 +126,16 @@ fun TransactionsScreen(
                 val matchesCat = item.category?.name?.lowercase()?.contains(q) == true
                 val matchesSub = item.subcategory?.name?.lowercase()?.contains(q) == true
                 val matchesAcc = item.account?.name?.lowercase()?.contains(q) == true
+                val matchesToAcc = item.toAccount?.name?.lowercase()?.contains(q) == true
+                val matchesSplit = item.splitItems.any { s ->
+                    catById[s.categoryId]?.name?.lowercase()?.contains(q) == true ||
+                        s.subcategoryId?.let { catById[it]?.name?.lowercase()?.contains(q) } == true ||
+                        s.note.lowercase().contains(q)
+                }
                 val matchesTag = item.tags.any { it.name.lowercase().contains(q) }
-                if (!matchesNote && !matchesCat && !matchesSub && !matchesAcc && !matchesTag) return@filter false
+                if (!matchesNote && !matchesCat && !matchesSub && !matchesAcc && !matchesToAcc && !matchesSplit && !matchesTag) {
+                    return@filter false
+                }
             }
             true
         }
@@ -336,6 +346,8 @@ fun TransactionsScreen(
                     DayHeaderRow(
                         date = date,
                         transactions = dayTxs,
+                        customCurrencies = customCurrencies,
+                        exchangeRates = exchangeRates,
                         baseCurrency = baseCurrency,
                         privacyMode = privacyMode
                     )
@@ -377,6 +389,7 @@ private fun TransactionCalendarGrid(
     val daysInMonth = yearMonth.lengthOfMonth()
     val totalCells = leadingBlanks + daysInMonth
     val rows = (totalCells + 6) / 7
+    val locale = Locale.getDefault()
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -386,8 +399,13 @@ private fun TransactionCalendarGrid(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 DayOfWeek.entries.forEach { dow ->
+                    val dayHeader = if (locale.language == "ar") {
+                        dow.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
+                    } else {
+                        dow.getDisplayName(TextStyle.SHORT, locale).take(2)
+                    }
                     Text(
-                        text = dow.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
+                        text = dayHeader,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -415,7 +433,7 @@ private fun TransactionCalendarGrid(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
+                                    .height(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         when {
@@ -434,7 +452,7 @@ private fun TransactionCalendarGrid(
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = dayNum.toString(),
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -464,6 +482,8 @@ private fun TransactionCalendarGrid(
 private fun DayHeaderRow(
     date: LocalDate,
     transactions: List<TransactionWithDetails>,
+    customCurrencies: List<CurrencyInfo>,
+    exchangeRates: Map<Pair<String, String>, java.math.BigDecimal>,
     baseCurrency: CurrencyInfo,
     privacyMode: Boolean
 ) {
@@ -473,13 +493,28 @@ private fun DayHeaderRow(
         today.minusDays(1) -> stringResource(R.string.yesterday)
         else -> date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy"))
     }
-    val dayNet = transactions.sumOf {
-        when (it.transaction.type) {
-            TransactionType.INCOME -> it.transaction.amountMinor
-            TransactionType.EXPENSE -> -it.transaction.amountMinor
-            else -> 0L
-        }
+    val cashFlowTxs = transactions.filter {
+        it.transaction.type == TransactionType.INCOME || it.transaction.type == TransactionType.EXPENSE
     }
+    val distinctCurrencies = cashFlowTxs.map { it.transaction.currencyCode.uppercase() }.distinct()
+    val (displayCurrency, dayNet) = if (distinctCurrencies.size == 1) {
+        val singleCurr = CurrencyCatalog.find(distinctCurrencies.first(), customCurrencies)
+        val rawSum = cashFlowTxs.sumOf {
+            if (it.transaction.type == TransactionType.INCOME) it.transaction.amountMinor else -it.transaction.amountMinor
+        }
+        singleCurr to rawSum
+    } else {
+        var baseSum = 0L
+        for (item in cashFlowTxs) {
+            val src = CurrencyCatalog.find(item.transaction.currencyCode, customCurrencies)
+            val rate = MoneyMath.resolveRateOrNull(src.code, baseCurrency.code, exchangeRates, baseCurrency.code)
+                ?: continue
+            val converted = MoneyMath.convert(item.transaction.amountMinor, src.decimals, baseCurrency.decimals, rate)
+            baseSum += if (item.transaction.type == TransactionType.INCOME) converted else -converted
+        }
+        baseCurrency to baseSum
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -495,7 +530,7 @@ private fun DayHeaderRow(
         )
         if (dayNet != 0L) {
             Text(
-                text = MoneyMath.format(dayNet, baseCurrency, showSign = true, privacyHidden = privacyMode),
+                text = MoneyMath.format(dayNet, displayCurrency, showSign = true, privacyHidden = privacyMode),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

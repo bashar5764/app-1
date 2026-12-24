@@ -254,46 +254,73 @@ object PdfReportGenerator {
     }
 
     private fun writePurePdf14(lines: List<String>, output: OutputStream) {
-        val contentStream = buildString {
-            appendLine("BT")
-            appendLine("/F1 11 Tf")
-            appendLine("40 800 Td")
-            appendLine("15 TL")
-            lines.take(48).forEach { raw ->
-                val safe = raw
-                    .map { ch -> if (ch.code in 32..126) ch else ' ' }
-                    .joinToString("")
-                    .replace("\\", "\\\\")
-                    .replace("(", "\\(")
-                    .replace(")", "\\)")
-                appendLine("($safe) Tj T*")
-            }
-            appendLine("ET")
-        }.toByteArray(Charsets.US_ASCII)
-
+        val pages = lines.chunked(48).ifEmpty { listOf(emptyList()) }
         val buf = ByteArrayOutputStream()
         val offsets = mutableListOf<Int>()
         fun writeAscii(s: String) = buf.write(s.toByteArray(Charsets.US_ASCII))
+
+        fun sanitizeForAsciiPdf(raw: String): String {
+            val normalized = raw
+                .replace("ل.س", "SYP")
+                .replace("د.ك", "KWD")
+                .replace("ر.س", "SAR")
+                .replace("د.إ", "AED")
+                .replace("€", "EUR ")
+                .replace("£", "GBP ")
+                .replace("¥", "JPY ")
+                .replace("₹", "INR ")
+                .replace("₽", "RUB ")
+                .replace("₿", "BTC ")
+                .replace("Ξ", "ETH ")
+                .replace("–", "-")
+                .replace("—", "-")
+                .replace("•", "*")
+            return normalized
+                .map { ch -> if (ch.code in 32..126) ch else '?' }
+                .joinToString("")
+                .replace("\\", "\\\\")
+                .replace("(", "\\(")
+                .replace(")", "\\)")
+        }
+
+        val pageObjIds = pages.indices.map { 4 + it * 2 }
 
         writeAscii("%PDF-1.4\n")
         offsets += buf.size()
         writeAscii("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
         offsets += buf.size()
-        writeAscii("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n")
+        val kidsStr = pageObjIds.joinToString(" ") { "$it 0 R" }
+        writeAscii("2 0 obj << /Type /Pages /Kids [$kidsStr] /Count ${pages.size} >> endobj\n")
         offsets += buf.size()
-        writeAscii("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n")
-        offsets += buf.size()
-        writeAscii("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
-        offsets += buf.size()
-        writeAscii("5 0 obj << /Length ${contentStream.size} >> stream\n")
-        buf.write(contentStream)
-        writeAscii("endstream endobj\n")
+        writeAscii("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
+
+        pages.forEachIndexed { idx, pageLines ->
+            val pageObj = 4 + idx * 2
+            val contentObj = 5 + idx * 2
+            val contentStream = buildString {
+                appendLine("BT")
+                appendLine("/F1 11 Tf")
+                appendLine("40 800 Td")
+                appendLine("15 TL")
+                pageLines.forEach { raw ->
+                    appendLine("(${sanitizeForAsciiPdf(raw)}) Tj T*")
+                }
+                appendLine("ET")
+            }.toByteArray(Charsets.US_ASCII)
+
+            offsets += buf.size()
+            writeAscii("$pageObj 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents $contentObj 0 R >> endobj\n")
+            offsets += buf.size()
+            writeAscii("$contentObj 0 obj << /Length ${contentStream.size} >> stream\n")
+            buf.write(contentStream)
+            writeAscii("endstream endobj\n")
+        }
 
         val xrefOffset = buf.size()
         writeAscii("xref\n0 ${offsets.size + 1}\n")
         writeAscii("0000000000 65535 f \n")
         offsets.forEach { off ->
-            writeAscii(String.format("%010d 00000 n \n", off))
+            writeAscii(String.format(java.util.Locale.US, "%010d 00000 n \n", off))
         }
         writeAscii("trailer << /Size ${offsets.size + 1} /Root 1 0 R >>\nstartxref\n$xrefOffset\n%%EOF\n")
 

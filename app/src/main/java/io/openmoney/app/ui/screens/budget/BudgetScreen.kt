@@ -71,7 +71,7 @@ fun BudgetScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingBudget by remember { mutableStateOf<BudgetEntity?>(null) }
 
-    val overall = budgetProgressList.firstOrNull { it.budget.categoryId == null }
+    val overallBudgets = budgetProgressList.filter { it.budget.categoryId == null }
     val categoryBudgets = budgetProgressList.filter { it.budget.categoryId != null }
 
     LazyColumn(
@@ -79,17 +79,16 @@ fun BudgetScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Minus-inspired Daily Safe-to-Spend Hero Card (if an overall budget exists)
-        if (overall != null) {
-            item {
-                val curr = CurrencyCatalog.find(overall.budget.currencyCode, customCurrencies)
-                Card(
-                    onClick = { editingBudget = overall.budget },
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Minus-inspired Daily Safe-to-Spend Hero Card(s) for all Overall Budgets
+        items(overallBudgets, key = { it.budget.id }) { overall ->
+            val curr = CurrencyCatalog.find(overall.budget.currencyCode, customCurrencies)
+            Card(
+                onClick = { editingBudget = overall.budget },
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,7 +140,6 @@ fun BudgetScreen(
                     }
                 }
             }
-        }
 
         item {
             Row(

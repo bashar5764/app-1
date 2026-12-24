@@ -1,6 +1,7 @@
 package io.openmoney.app.ui.screens.onboarding
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +56,11 @@ fun OnboardingScreen(
     onCompleteBlank: (baseCurrency: String) -> Unit,
     onImport1MoneyCsv: (baseCurrency: String, uri: Uri) -> Unit
 ) {
-    var step by remember { mutableIntStateOf(1) }
-    var selectedCurrency by remember { mutableStateOf("USD") }
-    var searchQuery by remember { mutableStateOf("") }
+    var step by rememberSaveable { mutableIntStateOf(1) }
+    var selectedCurrency by rememberSaveable { mutableStateOf("USD") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    BackHandler(enabled = step == 2) { step = 1 }
 
     val csvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -82,6 +87,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

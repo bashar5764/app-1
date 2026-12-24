@@ -47,9 +47,27 @@ object CalculatorEngine {
 
     fun backspace(expr: String): String = if (expr.isEmpty()) "" else expr.dropLast(1)
 
-    fun applyPercent(expr: String): String {
+    fun applyPercent(expr: String, decimals: Int = 2): String {
+        if (expr.isEmpty()) return expr
+        val lastOpIdx = expr.indexOfLast { it in operators }
+        if (lastOpIdx > 0 && lastOpIdx < expr.lastIndex) {
+            val op = expr[lastOpIdx]
+            val leftExpr = expr.substring(0, lastOpIdx)
+            val rightStr = expr.substring(lastOpIdx + 1)
+            val leftVal = evaluate(leftExpr)
+            val rightVal = runCatching { BigDecimal(rightStr) }.getOrNull()
+            if (leftVal != null && rightVal != null) {
+                val pctVal = when (op) {
+                    '+', '-' -> leftVal.multiply(rightVal).divide(BigDecimal(100), 8, RoundingMode.HALF_UP)
+                    else -> rightVal.divide(BigDecimal(100), 8, RoundingMode.HALF_UP)
+                }.setScale(decimals.coerceIn(0, 8), RoundingMode.HALF_UP).stripTrailingZeros()
+                val formattedRight = if (pctVal.compareTo(BigDecimal.ZERO) == 0) "0" else pctVal.toPlainString()
+                return "$leftExpr$op$formattedRight"
+            }
+        }
         val value = evaluate(expr) ?: return expr
         val result = value.divide(BigDecimal(100), 8, RoundingMode.HALF_UP)
+            .setScale(decimals.coerceIn(0, 8), RoundingMode.HALF_UP)
             .stripTrailingZeros()
         return if (result.compareTo(BigDecimal.ZERO) == 0) "0" else result.toPlainString()
     }
@@ -114,12 +132,15 @@ object CalculatorEngine {
         }
     }
 
-    fun evaluateToDisplay(expr: String, decimals: Int): String {
-        val result = evaluate(expr) ?: return expr
+    fun evaluateToDisplayOrNull(expr: String, decimals: Int): String? {
+        val result = evaluate(expr) ?: return null
         val scaled = result.setScale(decimals.coerceIn(0, 8), RoundingMode.HALF_UP)
             .stripTrailingZeros()
         return if (scaled.compareTo(BigDecimal.ZERO) == 0) "0" else scaled.toPlainString()
     }
+
+    fun evaluateToDisplay(expr: String, decimals: Int): String =
+        evaluateToDisplayOrNull(expr, decimals) ?: expr
 
     private fun currentNumberToken(expr: String): String {
         val idx = expr.indexOfLast { it in operators }

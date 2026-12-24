@@ -93,8 +93,10 @@ fun CategoriesScreen(
 ) {
     val financeColors = LocalFinanceColors.current
     var activeKind by remember { mutableStateOf(CategoryKind.EXPENSE) }
+    var editMode by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    val editLabel = stringResource(R.string.edit_categories)
 
     val topCategories = remember(categories, activeKind) {
         categories.filter { it.kind == activeKind && it.parentId == null && !it.isArchived }
@@ -139,14 +141,14 @@ fun CategoriesScreen(
                     onClick = { activeKind = CategoryKind.EXPENSE },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)
                 ) {
-                    Text(stringResource(R.string.expenses_mode))
+                    Text(stringResource(R.string.expenses_mode), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 SegmentedButton(
                     selected = activeKind == CategoryKind.INCOME,
                     onClick = { activeKind = CategoryKind.INCOME },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                 ) {
-                    Text(stringResource(R.string.income_mode))
+                    Text(stringResource(R.string.income_mode), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -169,12 +171,20 @@ fun CategoriesScreen(
                     size = 178.dp,
                     strokeWidth = 20.dp
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.tap_category_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.tap_category_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { editMode = !editMode }) {
+                        Text(stringResource(if (editMode) R.string.done else R.string.edit_categories))
+                    }
+                }
             }
         }
 
@@ -188,10 +198,15 @@ fun CategoriesScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .combinedClickable(
                         onClick = {
-                            val txType = if (activeKind == CategoryKind.EXPENSE) TransactionType.EXPENSE else TransactionType.INCOME
-                            onQuickAddForCategory(txType, cat)
+                            if (editMode) {
+                                editingCategory = cat
+                            } else {
+                                val txType = if (activeKind == CategoryKind.EXPENSE) TransactionType.EXPENSE else TransactionType.INCOME
+                                onQuickAddForCategory(txType, cat)
+                            }
                         },
-                        onLongClick = { editingCategory = cat }
+                        onLongClick = { editingCategory = cat },
+                        onLongClickLabel = editLabel
                     )
                     .padding(vertical = 6.dp, horizontal = 2.dp)
             ) {
@@ -367,7 +382,11 @@ private fun CategoryEditDialog(
                             Text("• ${sub.name}", style = MaterialTheme.typography.bodyMedium)
                             if (onDelete != null) {
                                 IconButton(onClick = { onDelete(sub) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = stringResource(R.string.delete),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }

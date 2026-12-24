@@ -28,6 +28,7 @@ data class UserPreferences(
     val screenSecurityEnabled: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = "",
+    val pinLength: Int = 4,
     val biometricEnabled: Boolean = false,
     val autoBackupTreeUri: String = "",
     val autoBackupRetention: Int = 7,
@@ -49,6 +50,7 @@ class AppPreferences(private val context: Context) {
         val SCREEN_SECURITY = booleanPreferencesKey("screen_security")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
+        val PIN_LENGTH = intPreferencesKey("pin_length")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val AUTO_BACKUP_TREE_URI = stringPreferencesKey("auto_backup_tree_uri")
         val AUTO_BACKUP_RETENTION = intPreferencesKey("auto_backup_retention")
@@ -70,6 +72,7 @@ class AppPreferences(private val context: Context) {
             screenSecurityEnabled = prefs[Keys.SCREEN_SECURITY] ?: false,
             pinHash = prefs[Keys.PIN_HASH] ?: "",
             pinSalt = prefs[Keys.PIN_SALT] ?: "",
+            pinLength = (prefs[Keys.PIN_LENGTH] ?: 4).coerceIn(4, 6),
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             autoBackupTreeUri = prefs[Keys.AUTO_BACKUP_TREE_URI] ?: "",
             autoBackupRetention = (prefs[Keys.AUTO_BACKUP_RETENTION] ?: 7).coerceIn(1, 50),
@@ -114,10 +117,11 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.SCREEN_SECURITY] = enabled }
     }
 
-    suspend fun setPin(hash: String, salt: String) {
+    suspend fun setPin(hash: String, salt: String, length: Int = 4) {
         context.dataStore.edit {
             it[Keys.PIN_HASH] = hash
             it[Keys.PIN_SALT] = salt
+            it[Keys.PIN_LENGTH] = length.coerceIn(4, 6)
         }
     }
 
@@ -125,6 +129,7 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit {
             it[Keys.PIN_HASH] = ""
             it[Keys.PIN_SALT] = ""
+            it[Keys.PIN_LENGTH] = 4
             it[Keys.BIOMETRIC_ENABLED] = false
         }
     }

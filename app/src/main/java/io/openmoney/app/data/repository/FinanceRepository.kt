@@ -1,5 +1,6 @@
 package io.openmoney.app.data.repository
 
+import androidx.room.withTransaction
 import io.openmoney.app.core.money.CurrencyCatalog
 import io.openmoney.app.core.money.CurrencyInfo
 import io.openmoney.app.core.money.MoneyMath
@@ -167,7 +168,22 @@ class FinanceRepository(
             category.id
         }
 
-    suspend fun deleteCategory(category: CategoryEntity) = categoryDao.delete(category)
+    suspend fun deleteCategory(category: CategoryEntity) {
+        db.withTransaction {
+            val subs = categoryDao.getSubcategories(category.id)
+            for (sub in subs) {
+                txDao.clearSubcategory(sub.id)
+                txDao.clearSplitSubcategory(sub.id)
+                budgetDao.deleteByCategoryId(sub.id)
+            }
+            categoryDao.deleteSubcategories(category.id)
+            txDao.clearCategory(category.id)
+            txDao.clearSubcategory(category.id)
+            txDao.clearSplitSubcategory(category.id)
+            budgetDao.deleteByCategoryId(category.id)
+            categoryDao.delete(category)
+        }
+    }
 
     suspend fun createOrGetTag(name: String, colorHex: Long = 0xFF607D8BL): Long {
         val trimmed = name.trim()
@@ -212,12 +228,22 @@ class FinanceRepository(
     }
 
     // --- Budgets ---
-    suspend fun saveBudget(budget: BudgetEntity): Long =
-        if (budget.id == 0L) budgetDao.insert(budget)
-        else {
-            budgetDao.update(budget)
-            budget.id
+    suspend fun saveBudget(budget: BudgetEntity): Long {
+        return db.withTransaction {
+            if (budget.id == 0L && budget.categoryId == null) {
+                val existingOverall = budgetDao.getActiveOverallBudget()
+                if (existingOverall != null) {
+                    budgetDao.update(budget.copy(id = existingOverall.id, createdAt = existingOverall.createdAt))
+                    return@withTransaction existingOverall.id
+                }
+            }
+            if (budget.id == 0L) budgetDao.insert(budget)
+            else {
+                budgetDao.update(budget)
+                budget.id
+            }
         }
+    }
 
     suspend fun deleteBudget(budget: BudgetEntity) = budgetDao.delete(budget)
 
@@ -265,7 +291,12 @@ class FinanceRepository(
                     customCurrencies = customCurrencies,
                     baseCurrency = baseCurrency
                 )
-                budget.limitMinor - spentPrev
+                val existedInPrevPeriod = budget.createdAt < currentPeriod.startEpochMillis()
+                if (spentPrev > 0L || existedInPrevPeriod) {
+                    budget.limitMinor - spentPrev
+                } else {
+                    0L
+                }
             } else {
                 0L
             }
@@ -290,8 +321,8 @@ class FinanceRepository(
                 progressFraction = pct,
                 safeToSpendPerDayMinor = safePerDay,
                 daysRemaining = daysLeft,
-                isWarning = pct >= (budget.alertThresholdPct / 100f) && pct < 1f,
-                isExceeded = effectiveLimit > 0L && spentCurrent > effectiveLimit
+                isWarning = effectiveLimit > 0L && pct >= (budget.alertThresholdPct / 100f) && spentCurrent < effectiveLimit,
+                isExceeded = effectiveLimit > 0L && spentCurrent >= effectiveLimit
             )
         }
     }
@@ -314,7 +345,8 @@ class FinanceRepository(
             if (tx.timestamp < start || tx.timestamp >= end) continue
 
             val srcCurrency = CurrencyCatalog.find(tx.currencyCode, customCurrencies)
-            val rate = MoneyMath.resolveRate(srcCurrency.code, targetCurrency.code, rates, baseCurrency)
+            val rate = MoneyMath.resolveRateOrNull(srcCurrency.code, targetCurrency.code, rates, baseCurrency)
+                ?: continue
 
             if (tx.isSplit && item.splitItems.isNotEmpty()) {
                 for (split in item.splitItems) {
@@ -341,7 +373,12 @@ class FinanceRepository(
 
     suspend fun deleteRecurringRule(rule: RecurringRuleEntity) = recurringDao.delete(rule)
 
-    fun computeNextDueMillis(currentDueMillis: Long, frequency: RecurrenceFrequency, intervalCount: Int): Long {
+    fun computeNextDueMillis(
+        currentDueMillis: Long,
+        frequency: RecurrenceFrequency,
+        intervalCount: Int,
+        anchorDayOfMonth: Int? = null
+    ): Long {
         val zone = ZoneId.systemDefault()
         val current = Instant.ofEpochMilli(currentDueMillis).atZone(zone)
         val count = intervalCount.coerceAtLeast(1).toLong()
@@ -349,10 +386,58 @@ class FinanceRepository(
             RecurrenceFrequency.DAILY -> current.plusDays(count)
             RecurrenceFrequency.WEEKLY -> current.plusWeeks(count)
             RecurrenceFrequency.BIWEEKLY -> current.plusWeeks(count * 2L)
-            RecurrenceFrequency.MONTHLY -> current.plusMonths(count)
-            RecurrenceFrequency.YEARLY -> current.plusYears(count)
+            RecurrenceFrequency.MONTHLY -> {
+                val baseNext = current.plusMonths(count)
+                val targetDay = (anchorDayOfMonth ?: current.dayOfMonth)
+                    .coerceIn(1, baseNext.toLocalDate().lengthOfMonth())
+                baseNext.withDayOfMonth(targetDay)
+            }
+            RecurrenceFrequency.YEARLY -> {
+                val baseNext = current.plusYears(count)
+                val targetDay = (anchorDayOfMonth ?: current.dayOfMonth)
+                    .coerceIn(1, baseNext.toLocalDate().lengthOfMonth())
+                baseNext.withDayOfMonth(targetDay)
+            }
         }
         return next.toInstant().toEpochMilli()
+    }
+
+    private suspend fun buildTransactionFromRule(rule: RecurringRuleEntity, timestamp: Long): TransactionEntity {
+        val toAccount = rule.toAccountId?.let { accountDao.getById(it) }
+        val toCurrCode = if (rule.type == TransactionType.TRANSFER) {
+            toAccount?.currencyCode ?: rule.currencyCode
+        } else null
+        val customInfos = if (rule.type == TransactionType.TRANSFER && toCurrCode != null && toCurrCode != rule.currencyCode) {
+            currencyDao.getAllCustomCurrencies().map { CurrencyInfo(it.code, it.name, it.symbol, it.decimals) }
+        } else emptyList()
+        val effectiveToAmt = if (rule.type == TransactionType.TRANSFER) {
+            rule.toAmountMinor ?: rule.amountMinor
+        } else null
+        val exchangeRateStr = if (rule.type == TransactionType.TRANSFER && toCurrCode != null && effectiveToAmt != null && rule.amountMinor > 0L) {
+            val srcInfo = CurrencyCatalog.find(rule.currencyCode, customInfos)
+            val dstInfo = CurrencyCatalog.find(toCurrCode, customInfos)
+            val srcMajor = MoneyMath.toMajor(rule.amountMinor, srcInfo.decimals)
+            val dstMajor = MoneyMath.toMajor(effectiveToAmt, dstInfo.decimals)
+            if (srcMajor.compareTo(BigDecimal.ZERO) > 0) {
+                dstMajor.divide(srcMajor, 8, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            } else null
+        } else null
+
+        return TransactionEntity(
+            type = rule.type,
+            accountId = rule.accountId,
+            toAccountId = rule.toAccountId,
+            categoryId = rule.categoryId,
+            subcategoryId = rule.subcategoryId,
+            amountMinor = rule.amountMinor,
+            toAmountMinor = effectiveToAmt,
+            currencyCode = rule.currencyCode,
+            toCurrencyCode = toCurrCode,
+            exchangeRate = exchangeRateStr,
+            timestamp = timestamp,
+            note = rule.note.ifBlank { rule.title },
+            recurringRuleId = rule.id
+        )
     }
 
     /**
@@ -364,6 +449,7 @@ class FinanceRepository(
         val activeRules = recurringDao.getActiveRules()
         var autoPosted = 0
         val reminders = mutableListOf<RecurringRuleEntity>()
+        val zone = ZoneId.systemDefault()
 
         for (rule in activeRules) {
             if (rule.nextDueMillis > nowMillis) continue
@@ -373,27 +459,14 @@ class FinanceRepository(
             }
 
             if (rule.autoPost) {
+                val anchorDay = Instant.ofEpochMilli(rule.nextDueMillis).atZone(zone).dayOfMonth
                 var due = rule.nextDueMillis
                 var iterations = 0
                 while (due <= nowMillis && iterations < 24) {
                     if (rule.endDateMillis != null && due > rule.endDateMillis) break
-                    ledger.saveTransaction(
-                        TransactionEntity(
-                            type = rule.type,
-                            accountId = rule.accountId,
-                            toAccountId = rule.toAccountId,
-                            categoryId = rule.categoryId,
-                            subcategoryId = rule.subcategoryId,
-                            amountMinor = rule.amountMinor,
-                            toAmountMinor = rule.toAmountMinor,
-                            currencyCode = rule.currencyCode,
-                            timestamp = due,
-                            note = rule.note.ifBlank { rule.title },
-                            recurringRuleId = rule.id
-                        )
-                    )
+                    ledger.saveTransaction(buildTransactionFromRule(rule, due))
                     autoPosted++
-                    due = computeNextDueMillis(due, rule.frequency, rule.intervalCount)
+                    due = computeNextDueMillis(due, rule.frequency, rule.intervalCount, anchorDay)
                     iterations++
                 }
                 val stillActive = rule.endDateMillis == null || due <= rule.endDateMillis
@@ -415,22 +488,9 @@ class FinanceRepository(
 
     suspend fun confirmPendingRecurringRule(ruleId: Long) {
         val rule = recurringDao.getById(ruleId) ?: return
-        ledger.saveTransaction(
-            TransactionEntity(
-                type = rule.type,
-                accountId = rule.accountId,
-                toAccountId = rule.toAccountId,
-                categoryId = rule.categoryId,
-                subcategoryId = rule.subcategoryId,
-                amountMinor = rule.amountMinor,
-                toAmountMinor = rule.toAmountMinor,
-                currencyCode = rule.currencyCode,
-                timestamp = rule.nextDueMillis,
-                note = rule.note.ifBlank { rule.title },
-                recurringRuleId = rule.id
-            )
-        )
-        val nextDue = computeNextDueMillis(rule.nextDueMillis, rule.frequency, rule.intervalCount)
+        val anchorDay = Instant.ofEpochMilli(rule.createdAt).atZone(ZoneId.systemDefault()).dayOfMonth
+        ledger.saveTransaction(buildTransactionFromRule(rule, rule.nextDueMillis))
+        val nextDue = computeNextDueMillis(rule.nextDueMillis, rule.frequency, rule.intervalCount, anchorDay)
         val stillActive = rule.endDateMillis == null || nextDue <= rule.endDateMillis
         recurringDao.update(
             rule.copy(
@@ -443,7 +503,8 @@ class FinanceRepository(
 
     suspend fun skipPendingRecurringRule(ruleId: Long) {
         val rule = recurringDao.getById(ruleId) ?: return
-        val nextDue = computeNextDueMillis(rule.nextDueMillis, rule.frequency, rule.intervalCount)
+        val anchorDay = Instant.ofEpochMilli(rule.createdAt).atZone(ZoneId.systemDefault()).dayOfMonth
+        val nextDue = computeNextDueMillis(rule.nextDueMillis, rule.frequency, rule.intervalCount, anchorDay)
         val stillActive = rule.endDateMillis == null || nextDue <= rule.endDateMillis
         recurringDao.update(
             rule.copy(
@@ -455,6 +516,29 @@ class FinanceRepository(
     }
 
     // --- Analytics & Totals ---
+    fun computeMissingRateCurrencies(
+        accounts: List<AccountEntity>,
+        transactions: List<TransactionWithDetails>,
+        baseCurrency: String,
+        rates: Map<Pair<String, String>, BigDecimal>
+    ): Set<String> {
+        val base = baseCurrency.uppercase()
+        val missing = linkedSetOf<String>()
+        accounts.filter { !it.isArchived && !it.excludeFromTotal }.forEach { acc ->
+            val code = acc.currencyCode.uppercase()
+            if (code != base && MoneyMath.resolveRateOrNull(code, base, rates, base) == null) {
+                missing += code
+            }
+        }
+        transactions.forEach { item ->
+            val code = item.transaction.currencyCode.uppercase()
+            if (code != base && MoneyMath.resolveRateOrNull(code, base, rates, base) == null) {
+                missing += code
+            }
+        }
+        return missing
+    }
+
     fun computeTotalNetWorthBaseMinor(
         accounts: List<AccountEntity>,
         baseCurrency: String,
@@ -466,7 +550,8 @@ class FinanceRepository(
             .filter { !it.isArchived && !it.excludeFromTotal }
             .sumOf { acc ->
                 val src = CurrencyCatalog.find(acc.currencyCode, customCurrencies)
-                val rate = MoneyMath.resolveRate(src.code, target.code, rates, baseCurrency)
+                val rate = MoneyMath.resolveRateOrNull(src.code, target.code, rates, baseCurrency)
+                    ?: return@sumOf 0L
                 MoneyMath.convert(acc.currentBalanceMinor, src.decimals, target.decimals, rate)
             }
     }
@@ -495,6 +580,7 @@ class FinanceRepository(
 
         val parentTotals = mutableMapOf<Long, Long>()
         val subTotals = mutableMapOf<Long, MutableMap<Long, Long>>()
+        var uncategorizedTotal = 0L
 
         for (item in transactions) {
             val tx = item.transaction
@@ -502,30 +588,39 @@ class FinanceRepository(
             if (tx.timestamp < start || tx.timestamp >= end) continue
 
             val srcCurrency = CurrencyCatalog.find(tx.currencyCode, customCurrencies)
-            val rate = MoneyMath.resolveRate(srcCurrency.code, targetCurrency.code, rates, baseCurrency)
+            val rate = MoneyMath.resolveRateOrNull(srcCurrency.code, targetCurrency.code, rates, baseCurrency)
+                ?: continue
 
             if (tx.isSplit && item.splitItems.isNotEmpty()) {
                 for (split in item.splitItems) {
                     val converted = MoneyMath.convert(split.amountMinor, srcCurrency.decimals, targetCurrency.decimals, rate)
-                    parentTotals[split.categoryId] = (parentTotals[split.categoryId] ?: 0L) + converted
-                    split.subcategoryId?.let { subId ->
-                        val map = subTotals.getOrPut(split.categoryId) { mutableMapOf() }
-                        map[subId] = (map[subId] ?: 0L) + converted
+                    if (catById.containsKey(split.categoryId)) {
+                        parentTotals[split.categoryId] = (parentTotals[split.categoryId] ?: 0L) + converted
+                        split.subcategoryId?.let { subId ->
+                            val map = subTotals.getOrPut(split.categoryId) { mutableMapOf() }
+                            map[subId] = (map[subId] ?: 0L) + converted
+                        }
+                    } else {
+                        uncategorizedTotal += converted
                     }
                 }
             } else {
-                val catId = tx.categoryId ?: continue
                 val converted = MoneyMath.convert(tx.amountMinor, srcCurrency.decimals, targetCurrency.decimals, rate)
-                parentTotals[catId] = (parentTotals[catId] ?: 0L) + converted
-                tx.subcategoryId?.let { subId ->
-                    val map = subTotals.getOrPut(catId) { mutableMapOf() }
-                    map[subId] = (map[subId] ?: 0L) + converted
+                val catId = tx.categoryId
+                if (catId != null && catById.containsKey(catId)) {
+                    parentTotals[catId] = (parentTotals[catId] ?: 0L) + converted
+                    tx.subcategoryId?.let { subId ->
+                        val map = subTotals.getOrPut(catId) { mutableMapOf() }
+                        map[subId] = (map[subId] ?: 0L) + converted
+                    }
+                } else {
+                    uncategorizedTotal += converted
                 }
             }
         }
 
-        val grandTotal = parentTotals.values.sum().coerceAtLeast(1L)
-        return parentTotals.entries
+        val grandTotal = (parentTotals.values.sum() + uncategorizedTotal).coerceAtLeast(1L)
+        val list = parentTotals.entries
             .mapNotNull { (catId, amount) ->
                 val cat = catById[catId] ?: return@mapNotNull null
                 val subs = subTotals[catId].orEmpty()
@@ -538,7 +633,24 @@ class FinanceRepository(
                     subcategories = subs
                 )
             }
-            .sortedByDescending { it.amountBaseMinor }
+            .toMutableList()
+
+        if (uncategorizedTotal > 0L) {
+            list += CategoryBreakdownItem(
+                category = CategoryEntity(
+                    id = -1L,
+                    name = "Uncategorized",
+                    kind = kind,
+                    iconKey = "category",
+                    colorHex = 0xFF78909CL
+                ),
+                amountBaseMinor = uncategorizedTotal,
+                shareFraction = uncategorizedTotal.toFloat() / grandTotal.toFloat(),
+                subcategories = emptyList()
+            )
+        }
+
+        return list.sortedByDescending { it.amountBaseMinor }
     }
 
     fun computeCashFlowTotals(
@@ -559,7 +671,8 @@ class FinanceRepository(
             if (tx.timestamp < start || tx.timestamp >= end) continue
             if (tx.type != TransactionType.INCOME && tx.type != TransactionType.EXPENSE) continue
             val src = CurrencyCatalog.find(tx.currencyCode, customCurrencies)
-            val rate = MoneyMath.resolveRate(src.code, target.code, rates, baseCurrency)
+            val rate = MoneyMath.resolveRateOrNull(src.code, target.code, rates, baseCurrency)
+                ?: continue
             val converted = MoneyMath.convert(tx.amountMinor, src.decimals, target.decimals, rate)
             if (tx.type == TransactionType.INCOME) income += converted else expense += converted
         }

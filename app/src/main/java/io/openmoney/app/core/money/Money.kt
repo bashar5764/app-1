@@ -29,18 +29,21 @@ object MoneyMath {
             .longValueExact()
     }
 
+    fun toMinorUnitsOrNull(major: BigDecimal, decimals: Int): Long? =
+        runCatching { toMinorUnits(major, decimals) }.getOrNull()
+
     fun toMajor(minorUnits: Long, decimals: Int): BigDecimal {
         val safe = decimals.coerceIn(0, 8)
         return BigDecimal.valueOf(minorUnits).movePointLeft(safe)
     }
 
     fun parseToMinorUnits(raw: String, decimals: Int): Long? {
-        val cleaned = raw
+        val normalized = raw
             .trim()
-            .replace(",", "")
             .replace(" ", "")
+            .replace("\u00A0", "")
             .replace("٫", ".")
-            .replace("٬", "")
+            .replace("٬", ",")
             .map { ch ->
                 when (ch) {
                     in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
@@ -49,6 +52,33 @@ object MoneyMath {
                 }
             }
             .joinToString("")
+        if (normalized.isEmpty()) return null
+
+        val hasDot = '.' in normalized
+        val hasComma = ',' in normalized
+        val cleaned = when {
+            hasDot && hasComma -> {
+                if (normalized.lastIndexOf(',') > normalized.lastIndexOf('.')) {
+                    // European: 1.234,50 -> 1234.50
+                    normalized.replace(".", "").replace(",", ".")
+                } else {
+                    // US/UK: 1,234.50 -> 1234.50
+                    normalized.replace(",", "")
+                }
+            }
+            hasComma -> {
+                val commaCount = normalized.count { it == ',' }
+                val afterLastComma = normalized.substringAfterLast(',')
+                // Single comma with 1-2 trailing digits (or exact currency decimals when != 3) is a decimal separator (e.g. "12,50" -> "12.50")
+                val isDecimalComma = commaCount == 1 &&
+                    afterLastComma.isNotEmpty() &&
+                    afterLastComma.all { it.isDigit() } &&
+                    (afterLastComma.length != 3 || (decimals == 3 && normalized.substringBefore(',').trimStart('-').length <= 3))
+                if (isDecimalComma) normalized.replace(',', '.') else normalized.replace(",", "")
+            }
+            else -> normalized
+        }
+
         if (cleaned.isEmpty() || cleaned == "-" || cleaned == ".") return null
         return runCatching {
             val bd = BigDecimal(cleaned)
@@ -69,30 +99,25 @@ object MoneyMath {
         if (minorAmount == 0L) return 0L
         val majorSource = toMajor(minorAmount, fromDecimals)
         val majorTarget = majorSource.multiply(rateToTarget)
-        return toMinorUnits(majorTarget, toDecimals)
+        return toMinorUnitsOrNull(majorTarget, toDecimals)
+            ?: if (majorTarget.signum() < 0) Long.MIN_VALUE / 2 else Long.MAX_VALUE / 2
     }
 
     /**
      * Resolves an exchange rate from [fromCode] to [toCode] given a map of manual rates
-     * stored as (fromCode -> toCode) -> BigDecimal rate.
-     * Supports direct lookup, inverse lookup (1 / rate), and pivot through [baseCurrency].
+     * stored as (fromCode -> toCode) -> BigDecimal rate, returning null when no path exists.
      */
-    fun resolveRate(
+    fun resolveRateOrNull(
         fromCode: String,
         toCode: String,
         rates: Map<Pair<String, String>, BigDecimal>,
         baseCurrency: String = "USD"
-    ): BigDecimal {
+    ): BigDecimal? {
         val from = fromCode.uppercase()
         val to = toCode.uppercase()
         if (from == to) return BigDecimal.ONE
 
-        rates[from to to]?.let { if (it > BigDecimal.ZERO) return it }
-        rates[to to from]?.let {
-            if (it > BigDecimal.ZERO) {
-                return BigDecimal.ONE.divide(it, 10, RoundingMode.HALF_UP)
-            }
-        }
+        directOrInverse(from, to, rates)?.let { return it }
 
         // Pivot through baseCurrency (e.g., EUR -> USD -> SYP)
         val pivot = baseCurrency.uppercase()
@@ -103,8 +128,19 @@ object MoneyMath {
                 return fromToPivot.multiply(pivotToTarget)
             }
         }
-        return BigDecimal.ONE
+        return null
     }
+
+    /**
+     * Resolves an exchange rate from [fromCode] to [toCode], falling back to 1:1 if unavailable.
+     * Prefer [resolveRateOrNull] for multi-currency totals so missing rates are surfaced explicitly.
+     */
+    fun resolveRate(
+        fromCode: String,
+        toCode: String,
+        rates: Map<Pair<String, String>, BigDecimal>,
+        baseCurrency: String = "USD"
+    ): BigDecimal = resolveRateOrNull(fromCode, toCode, rates, baseCurrency) ?: BigDecimal.ONE
 
     private fun directOrInverse(
         from: String,
@@ -128,13 +164,15 @@ object MoneyMath {
         locale: Locale = Locale.getDefault()
     ): String {
         if (privacyHidden) return "••••"
-        val major = toMajor(abs(minorUnits), currency.decimals)
+        val safeAbs = if (minorUnits == Long.MIN_VALUE) Long.MAX_VALUE else abs(minorUnits)
+        val major = toMajor(safeAbs, currency.decimals)
         val symbols = DecimalFormatSymbols(Locale.US)
+        val decs = currency.decimals.coerceIn(0, 8)
         val pattern = buildString {
             append("#,##0")
-            if (currency.decimals > 0) {
+            if (decs > 0) {
                 append(".")
-                repeat(currency.decimals.coerceAtMost(4)) { append("0") }
+                repeat(decs) { append("0") }
             }
         }
         val formattedNumber = DecimalFormat(pattern, symbols).format(major)

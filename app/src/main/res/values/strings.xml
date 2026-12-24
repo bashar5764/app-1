@@ -66,7 +66,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Welcome to OpenMoney</string>
-    <string name="onboarding_subtitle">Free, open-source, 100% offline money manager. Zero tracking, zero internet permission.</string>
+    <string name="onboarding_subtitle" formatted="false">Free, open-source, 100% offline money manager. Zero tracking, zero internet permission.</string>
     <string name="onboarding_step1_title">Choose Your Base Currency</string>
     <string name="onboarding_step2_title">How Would You Like to Start?</string>
     <string name="onboarding_starter_pack">Start with Default Accounts &amp; Categories</string>
@@ -225,4 +225,23 @@
     <string name="about_foss">100% Free &amp; Open Source (GPL-3.0) • Zero Internet Permission</string>
     <string name="notif_channel_alerts">Finance Alerts &amp; Reminders</string>
     <string name="notif_channel_alerts_desc">Recurring payment reminders, credit card due dates, and budget warnings.</string>
+
+    <!-- Accessibility, validation & UI polish -->
+    <string name="backspace">Backspace</string>
+    <string name="previous_period">Previous period</string>
+    <string name="next_period">Next period</string>
+    <string name="tag_placeholder">vacation, work, urgent…</string>
+    <string name="from_currency_hint">From Currency (e.g. USD)</string>
+    <string name="to_currency_hint">To Currency (e.g. SYP)</string>
+    <string name="currency_code_hint">Code (e.g. GOLD)</string>
+    <string name="currency_symbol">Symbol</string>
+    <string name="error_no_account">Create or select an account first</string>
+    <string name="error_same_account">Source and destination accounts must be different</string>
+    <string name="error_invalid_amount">Enter a valid amount greater than zero</string>
+    <string name="error_divide_by_zero">Cannot divide by zero</string>
+    <string name="error_amount_overflow">Amount is too large</string>
+    <string name="missing_rate_warning">Set exchange rate in Settings for: %1$s</string>
+    <string name="edit_categories">Edit</string>
+    <string name="category">Category</string>
+    <string name="currency_locked_hint">Currency cannot be changed after transactions exist</string>
 </resources>

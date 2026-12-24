@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.first
 
 class BalanceSummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val app = context.applicationContext as OpenMoneyApp
+        val app = context.applicationContext as? OpenMoneyApp ?: return
         val container = app.container
         val prefs = container.preferences.preferencesFlow.first()
         val accounts = container.financeRepository.observeActiveAccounts().first()
@@ -54,8 +54,8 @@ class BalanceSummaryWidget : GlanceAppWidget() {
         )
 
         val netWorthStr = MoneyMath.format(netWorth, baseCurr, privacyHidden = prefs.privacyMode)
-        val incomeStr = MoneyMath.format(income, baseCurr, privacyHidden = prefs.privacyMode)
-        val expenseStr = MoneyMath.format(expense, baseCurr, privacyHidden = prefs.privacyMode)
+        val incomeDisplay = if (prefs.privacyMode) "••••" else "+${MoneyMath.format(income, baseCurr)}"
+        val expenseDisplay = if (prefs.privacyMode) "••••" else "-${MoneyMath.format(expense, baseCurr)}"
 
         val openAppIntent = Intent(context, MainActivity::class.java)
         val addExpenseIntent = Intent(context, MainActivity::class.java).apply {
@@ -93,12 +93,12 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.height(6.dp))
                     Row(modifier = GlanceModifier.fillMaxWidth()) {
                         Text(
-                            text = "+$incomeStr",
+                            text = incomeDisplay,
                             style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 12.sp)
                         )
                         Spacer(GlanceModifier.width(12.dp))
                         Text(
-                            text = "-$expenseStr",
+                            text = expenseDisplay,
                             style = TextStyle(color = GlanceTheme.colors.error, fontSize = 12.sp)
                         )
                     }
@@ -113,7 +113,7 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                                 .defaultWeight()
                                 .background(GlanceTheme.colors.errorContainer)
                                 .cornerRadius(12.dp)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
                                 .clickable(actionStartActivity(addExpenseIntent)),
                             style = TextStyle(
                                 color = GlanceTheme.colors.onErrorContainer,
@@ -128,7 +128,7 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                                 .defaultWeight()
                                 .background(GlanceTheme.colors.primaryContainer)
                                 .cornerRadius(12.dp)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
                                 .clickable(actionStartActivity(addIncomeIntent)),
                             style = TextStyle(
                                 color = GlanceTheme.colors.onPrimaryContainer,

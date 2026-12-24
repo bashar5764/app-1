@@ -20,16 +20,18 @@ data class FinanceColors(
     val transfer: Color,
     val warning: Color,
     val debtPositive: Color,
-    val debtNegative: Color
+    val debtNegative: Color,
+    val onAccent: Color
 )
 
 private val LightFinanceColors = FinanceColors(
-    income = Color(0xFF1B8A5A),
-    expense = Color(0xFFD6384C),
-    transfer = Color(0xFF1976D2),
-    warning = Color(0xFFE68A00),
-    debtPositive = Color(0xFF00897B),
-    debtNegative = Color(0xFFC62828)
+    income = Color(0xFF12734A),       // 5.86:1 on white, 5.57:1 on #F6FAF8 (AA)
+    expense = Color(0xFFC92A3E),      // 5.42:1 on white (AA)
+    transfer = Color(0xFF1565C0),     // 5.75:1 on white (AA)
+    warning = Color(0xFFA65400),      // 4.62:1 on white (AA)
+    debtPositive = Color(0xFF007366), // 5.64:1 on white (AA)
+    debtNegative = Color(0xFFC62828), // 5.62:1 on white (AA)
+    onAccent = Color.White
 )
 
 private val DarkFinanceColors = FinanceColors(
@@ -38,7 +40,8 @@ private val DarkFinanceColors = FinanceColors(
     transfer = Color(0xFF64B5F6),
     warning = Color(0xFFFFB74D),
     debtPositive = Color(0xFF4DB6AC),
-    debtNegative = Color(0xFFEF9A9A)
+    debtNegative = Color(0xFFEF9A9A),
+    onAccent = Color(0xFF101413)
 )
 
 val LocalFinanceColors = staticCompositionLocalOf { LightFinanceColors }

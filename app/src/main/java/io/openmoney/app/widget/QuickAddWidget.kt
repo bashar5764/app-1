@@ -47,29 +47,29 @@ class QuickAddWidget : GlanceAppWidget() {
                             .defaultWeight()
                             .background(GlanceTheme.colors.errorContainer)
                             .cornerRadius(12.dp)
-                            .padding(8.dp)
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
                             .clickable(actionStartActivity(expenseIntent)),
                         style = TextStyle(color = GlanceTheme.colors.onErrorContainer, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     )
-                    Spacer(GlanceModifier.width(6.dp))
+                    Spacer(GlanceModifier.width(8.dp))
                     Text(
                         text = "+ Income",
                         modifier = GlanceModifier
                             .defaultWeight()
                             .background(GlanceTheme.colors.primaryContainer)
                             .cornerRadius(12.dp)
-                            .padding(8.dp)
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
                             .clickable(actionStartActivity(incomeIntent)),
                         style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     )
-                    Spacer(GlanceModifier.width(6.dp))
+                    Spacer(GlanceModifier.width(8.dp))
                     Text(
                         text = "⇄ Move",
                         modifier = GlanceModifier
                             .defaultWeight()
                             .background(GlanceTheme.colors.secondaryContainer)
                             .cornerRadius(12.dp)
-                            .padding(8.dp)
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
                             .clickable(actionStartActivity(transferIntent)),
                         style = TextStyle(color = GlanceTheme.colors.onSecondaryContainer, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     )

@@ -225,4 +225,23 @@
     <string name="about_foss">مجاني ومفتوح المصدر بالكامل (GPL-3.0) • بدون صلاحية إنترنت</string>
     <string name="notif_channel_alerts">التنبيهات والتذكيرات المالية</string>
     <string name="notif_channel_alerts_desc">تذكيرات الدفعات المتكررة ومواعيد بطاقات الائتمان وتحذيرات الميزانية.</string>
+
+    <!-- Accessibility, validation & UI polish -->
+    <string name="backspace">مسح</string>
+    <string name="previous_period">الفترة السابقة</string>
+    <string name="next_period">الفترة التالية</string>
+    <string name="tag_placeholder">سفر، عمل، عاجل…</string>
+    <string name="from_currency_hint">من عملة (مثل USD)</string>
+    <string name="to_currency_hint">إلى عملة (مثل SYP)</string>
+    <string name="currency_code_hint">الرمز (مثل GOLD)</string>
+    <string name="currency_symbol">الرمز المختصر</string>
+    <string name="error_no_account">أنشئ حساباً أو اختر حساباً أولاً</string>
+    <string name="error_same_account">يجب أن يختلف حساب المصدر عن حساب الوجهة</string>
+    <string name="error_invalid_amount">أدخل مبلغاً صحيحاً أكبر من الصفر</string>
+    <string name="error_divide_by_zero">لا يمكن القسمة على صفر</string>
+    <string name="error_amount_overflow">المبلغ كبير جداً</string>
+    <string name="missing_rate_warning">حدّد سعر الصرف في الإعدادات لـ: %1$s</string>
+    <string name="edit_categories">تعديل</string>
+    <string name="category">فئة</string>
+    <string name="currency_locked_hint">لا يمكن تغيير العملة بعد وجود معاملات على الحساب</string>
 </resources>

@@ -4,15 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -20,33 +25,36 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.openmoney.app.R
 
 @Composable
 fun LockScreen(
     biometricEnabled: Boolean,
+    expectedPinLength: Int = 4,
     onVerifyPin: (String) -> Boolean,
     onRequestBiometric: () -> Unit,
     onUnlocked: () -> Unit
 ) {
-    var entered by remember { mutableStateOf("") }
-    var showError by remember { mutableStateOf(false) }
+    val pinLen = expectedPinLength.coerceIn(4, 6)
+    var entered by rememberSaveable { mutableStateOf("") }
+    var showError by rememberSaveable { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(biometricEnabled) {
         if (biometricEnabled) {
@@ -55,13 +63,14 @@ fun LockScreen(
     }
 
     fun pushDigit(d: String) {
-        if (entered.length >= 6) return
+        if (entered.length >= pinLen) return
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         showError = false
         val next = entered + d
         entered = next
         if (next.length >= 4 && onVerifyPin(next)) {
             onUnlocked()
-        } else if (next.length == 6) {
+        } else if (next.length >= pinLen) {
             showError = true
             entered = ""
         }
@@ -74,7 +83,9 @@ fun LockScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(32.dp),
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -82,19 +93,19 @@ fun LockScreen(
                 imageVector = Icons.Rounded.Lock,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(44.dp)
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(R.string.enter_pin),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // PIN dot indicators
+            // PIN dot indicators match configured PIN length (4..6)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                repeat(4) { idx ->
+                repeat(pinLen) { idx ->
                     val filled = idx < entered.length
                     Box(
                         modifier = Modifier
@@ -119,14 +130,17 @@ fun LockScreen(
                 Spacer(Modifier.height(16.dp))
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
             val rows = listOf(
                 listOf("1", "2", "3"),
                 listOf("4", "5", "6"),
                 listOf("7", "8", "9")
             )
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.widthIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 rows.forEach { r ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -135,10 +149,11 @@ fun LockScreen(
                         r.forEach { d ->
                             FilledTonalButton(
                                 onClick = { pushDigit(d) },
-                                modifier = Modifier.weight(1f).height(60.dp),
-                                shape = RoundedCornerShape(16.dp)
+                                modifier = Modifier.weight(1f).height(56.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text(d, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                                Text(d, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -150,8 +165,9 @@ fun LockScreen(
                     if (biometricEnabled) {
                         FilledTonalButton(
                             onClick = onRequestBiometric,
-                            modifier = Modifier.weight(1f).height(60.dp),
-                            shape = RoundedCornerShape(16.dp)
+                            modifier = Modifier.weight(1f).height(56.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(0.dp)
                         ) {
                             Icon(Icons.Rounded.Fingerprint, contentDescription = stringResource(R.string.unlock_with_biometrics))
                         }
@@ -160,25 +176,23 @@ fun LockScreen(
                     }
                     FilledTonalButton(
                         onClick = { pushDigit("0") },
-                        modifier = Modifier.weight(1f).height(60.dp),
-                        shape = RoundedCornerShape(16.dp)
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text("0", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        Text("0", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
                     FilledTonalButton(
                         onClick = { if (entered.isNotEmpty()) entered = entered.dropLast(1) },
-                        modifier = Modifier.weight(1f).height(60.dp),
-                        shape = RoundedCornerShape(16.dp)
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Backspace,
+                            contentDescription = stringResource(R.string.backspace)
+                        )
                     }
-                }
-            }
-
-            if (biometricEnabled) {
-                Spacer(Modifier.height(20.dp))
-                OutlinedButton(onClick = onRequestBiometric) {
-                    Text(stringResource(R.string.unlock_with_biometrics))
                 }
             }
         }

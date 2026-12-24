@@ -2,6 +2,7 @@ package io.openmoney.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,10 +19,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import io.openmoney.app.R
 import io.openmoney.app.core.money.CalculatorEngine
+import io.openmoney.app.ui.theme.LocalFinanceColors
 
 /**
  * Signature 1Money built-in calculator numpad.
@@ -34,9 +39,17 @@ fun CalculatorNumpad(
     accentColor: Color,
     onExpressionChange: (String) -> Unit,
     onConfirm: () -> Unit,
+    onError: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val hasOp = CalculatorEngine.hasOperator(expression)
+    val financeColors = LocalFinanceColors.current
+    val haptic = LocalHapticFeedback.current
+
+    fun tap(action: () -> Unit) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        action()
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -46,63 +59,75 @@ fun CalculatorNumpad(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OpButton("÷", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendOperator(expression, '÷')) }
-            DigitButton("7", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '7')) }
-            DigitButton("8", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '8')) }
-            DigitButton("9", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '9')) }
+            OpButton("÷", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendOperator(expression, '÷')) } }
+            DigitButton("7", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '7')) } }
+            DigitButton("8", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '8')) } }
+            DigitButton("9", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '9')) } }
             FilledTonalButton(
-                onClick = { onExpressionChange(CalculatorEngine.backspace(expression)) },
+                onClick = { tap { onExpressionChange(CalculatorEngine.backspace(expression)) } },
                 modifier = Modifier.weight(1f).height(52.dp),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(0.dp)
             ) {
-                Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace")
+                Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = stringResource(R.string.backspace))
             }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OpButton("×", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendOperator(expression, '×')) }
-            DigitButton("4", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '4')) }
-            DigitButton("5", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '5')) }
-            DigitButton("6", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '6')) }
-            OpButton("C", Modifier.weight(1f)) { onExpressionChange("") }
+            OpButton("×", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendOperator(expression, '×')) } }
+            DigitButton("4", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '4')) } }
+            DigitButton("5", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '5')) } }
+            DigitButton("6", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '6')) } }
+            OpButton("C", Modifier.weight(1f)) { tap { onExpressionChange("") } }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OpButton("-", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendOperator(expression, '-')) }
-            DigitButton("1", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '1')) }
-            DigitButton("2", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '2')) }
-            DigitButton("3", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '3')) }
-            OpButton("%", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.applyPercent(expression)) }
+            OpButton("-", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendOperator(expression, '-')) } }
+            DigitButton("1", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '1')) } }
+            DigitButton("2", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '2')) } }
+            DigitButton("3", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '3')) } }
+            OpButton("%", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.applyPercent(expression, decimals)) } }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OpButton("+", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendOperator(expression, '+')) }
+            OpButton("+", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendOperator(expression, '+')) } }
             DigitButton(".", Modifier.weight(1f), enabled = decimals > 0) {
-                onExpressionChange(CalculatorEngine.appendDecimal(expression))
+                tap { onExpressionChange(CalculatorEngine.appendDecimal(expression)) }
             }
-            DigitButton("0", Modifier.weight(1f)) { onExpressionChange(CalculatorEngine.appendDigit(expression, '0')) }
+            DigitButton("0", Modifier.weight(1f)) { tap { onExpressionChange(CalculatorEngine.appendDigit(expression, '0')) } }
             Button(
                 onClick = {
-                    if (hasOp) {
-                        onExpressionChange(CalculatorEngine.evaluateToDisplay(expression, decimals))
-                    } else {
-                        onConfirm()
+                    tap {
+                        if (hasOp) {
+                            val evaluated = CalculatorEngine.evaluateToDisplayOrNull(expression, decimals)
+                            if (evaluated != null) {
+                                onExpressionChange(evaluated)
+                            } else {
+                                onError?.invoke()
+                            }
+                        } else {
+                            onConfirm()
+                        }
                     }
                 },
                 modifier = Modifier.weight(2f).height(52.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor)
+                contentPadding = PaddingValues(0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = financeColors.onAccent
+                )
             ) {
                 if (hasOp) {
-                    Text("=", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("=", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 } else {
-                    Icon(Icons.Rounded.Check, contentDescription = "Save")
+                    Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.save))
                 }
             }
         }
@@ -121,11 +146,12 @@ private fun DigitButton(
         enabled = enabled,
         modifier = modifier.height(52.dp),
         shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         )
     ) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -139,10 +165,11 @@ private fun OpButton(
         onClick = onClick,
         modifier = modifier.height(52.dp),
         shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
         )
     ) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,13 +67,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.openmoney.app.R
 import io.openmoney.app.core.money.CalculatorEngine
 import io.openmoney.app.core.money.CurrencyCatalog
 import io.openmoney.app.core.money.CurrencyInfo
 import io.openmoney.app.core.money.MoneyMath
+import io.openmoney.app.core.period.PeriodCalculator
 import io.openmoney.app.data.local.AccountEntity
 import io.openmoney.app.data.local.CategoryEntity
 import io.openmoney.app.data.local.CategoryKind
@@ -118,6 +120,12 @@ fun TransactionEntrySheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val financeColors = LocalFinanceColors.current
+
+    val errorNoAccount = stringResource(R.string.error_no_account)
+    val errorSameAccount = stringResource(R.string.error_same_account)
+    val errorInvalidAmount = stringResource(R.string.error_invalid_amount)
+    val errorDivideByZero = stringResource(R.string.error_divide_by_zero)
+    val errorAmountOverflow = stringResource(R.string.error_amount_overflow)
 
     val existingTx = editingTransaction?.transaction
     var txType by remember {
@@ -207,6 +215,8 @@ fun TransactionEntrySheet(
     var note by remember { mutableStateOf(existingTx?.note ?: "") }
     var timestamp by remember { mutableLongStateOf(existingTx?.timestamp ?: System.currentTimeMillis()) }
     var receiptPath by remember { mutableStateOf(existingTx?.receiptPath) }
+    var newlyPickedReceiptPath by remember { mutableStateOf<String?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
     val selectedTagIds = remember {
         mutableStateListOf<Long>().apply {
             editingTransaction?.tags?.forEach { add(it.id) }
@@ -229,10 +239,12 @@ fun TransactionEntrySheet(
         if (isCrossCurrencyTransfer && existingTx == null) {
             val evaluated = CalculatorEngine.evaluate(expression)
             if (evaluated != null && evaluated > BigDecimal.ZERO) {
-                val srcMinor = MoneyMath.toMinorUnits(evaluated, srcCurrency.decimals)
-                val rate = MoneyMath.resolveRate(srcCurrency.code, dstCurrency.code, exchangeRates, baseCurrency)
-                val dstMinor = MoneyMath.convert(srcMinor, srcCurrency.decimals, dstCurrency.decimals, rate)
-                customToAmountText = MoneyMath.formatPlainMajor(dstMinor, dstCurrency.decimals)
+                val srcMinor = MoneyMath.toMinorUnitsOrNull(evaluated, srcCurrency.decimals)
+                val rate = MoneyMath.resolveRateOrNull(srcCurrency.code, dstCurrency.code, exchangeRates, baseCurrency)
+                if (srcMinor != null && rate != null) {
+                    val dstMinor = MoneyMath.convert(srcMinor, srcCurrency.decimals, dstCurrency.decimals, rate)
+                    customToAmountText = MoneyMath.formatPlainMajor(dstMinor, dstCurrency.decimals)
+                }
             }
         }
     }
@@ -242,9 +254,25 @@ fun TransactionEntrySheet(
     ) { uri: Uri? ->
         if (uri != null) {
             receiptStorage.saveReceiptFromUri(uri)?.let { savedPath ->
+                newlyPickedReceiptPath?.let { oldUnsaved ->
+                    if (oldUnsaved != existingTx?.receiptPath) {
+                        receiptStorage.deleteReceipt(oldUnsaved)
+                    }
+                }
+                newlyPickedReceiptPath = savedPath
                 receiptPath = savedPath
             }
         }
+    }
+
+    fun dismissWithCleanup() {
+        newlyPickedReceiptPath?.let { unsaved ->
+            if (unsaved != existingTx?.receiptPath) {
+                receiptStorage.deleteReceipt(unsaved)
+            }
+        }
+        newlyPickedReceiptPath = null
+        onDismiss()
     }
 
     val accentColor = when (txType) {
@@ -262,12 +290,28 @@ fun TransactionEntrySheet(
     }
 
     fun triggerSave() {
+        validationError = null
         val accId = selectedAccountId
-        if (accId == 0L) return
+        if (accId == 0L) {
+            validationError = errorNoAccount
+            return
+        }
+
+        val finalToAccountId = if (txType == TransactionType.TRANSFER) selectedToAccountId else null
+        if (txType == TransactionType.TRANSFER && (finalToAccountId == null || finalToAccountId == accId)) {
+            validationError = errorSameAccount
+            return
+        }
 
         val splitEntities = if (isSplit && (txType == TransactionType.EXPENSE || txType == TransactionType.INCOME)) {
             splitLines.mapNotNull { line ->
-                val amt = MoneyMath.parseToMinorUnits(line.amountText, srcCurrency.decimals) ?: 0L
+                val trimmed = line.amountText.trim()
+                if (trimmed.isEmpty()) return@mapNotNull null
+                val amt = MoneyMath.parseToMinorUnits(trimmed, srcCurrency.decimals)
+                if (amt == null) {
+                    validationError = errorAmountOverflow
+                    return
+                }
                 if (amt > 0L) {
                     SplitItemEntity(
                         transactionId = existingTx?.id ?: 0L,
@@ -282,20 +326,49 @@ fun TransactionEntrySheet(
             emptyList()
         }
 
-        val amountMinor = if (splitEntities.isNotEmpty()) {
-            splitEntities.sumOf { it.amountMinor }
+        val amountMinor = if (isSplit && (txType == TransactionType.EXPENSE || txType == TransactionType.INCOME)) {
+            if (splitEntities.isEmpty()) {
+                validationError = errorInvalidAmount
+                return
+            }
+            var sum = 0L
+            for (item in splitEntities) {
+                if (Long.MAX_VALUE - sum < item.amountMinor) {
+                    validationError = errorAmountOverflow
+                    return
+                }
+                sum += item.amountMinor
+            }
+            sum
         } else {
-            val eval = CalculatorEngine.evaluate(expression) ?: return
-            val minor = MoneyMath.toMinorUnits(eval, srcCurrency.decimals)
-            if (txType != TransactionType.ADJUSTMENT && minor <= 0L) return
+            val eval = CalculatorEngine.evaluate(expression)
+            if (eval == null) {
+                validationError = if (expression.contains('÷') || expression.contains('/')) {
+                    errorDivideByZero
+                } else {
+                    errorInvalidAmount
+                }
+                return
+            }
+            val minor = MoneyMath.toMinorUnitsOrNull(eval, srcCurrency.decimals)
+            if (minor == null) {
+                validationError = errorAmountOverflow
+                return
+            }
+            if (txType != TransactionType.ADJUSTMENT && minor <= 0L) {
+                validationError = errorInvalidAmount
+                return
+            }
             minor
         }
 
-        val finalToAccountId = if (txType == TransactionType.TRANSFER) selectedToAccountId else null
-        if (txType == TransactionType.TRANSFER && (finalToAccountId == null || finalToAccountId == accId)) return
-
         val finalToAmount = if (isCrossCurrencyTransfer) {
-            MoneyMath.parseToMinorUnits(customToAmountText, dstCurrency.decimals) ?: amountMinor
+            val parsed = MoneyMath.parseToMinorUnits(customToAmountText, dstCurrency.decimals)
+            if (parsed == null || parsed <= 0L) {
+                validationError = errorInvalidAmount
+                return
+            }
+            parsed
         } else if (txType == TransactionType.TRANSFER) {
             amountMinor
         } else {
@@ -334,17 +407,23 @@ fun TransactionEntrySheet(
             recurringRuleId = existingTx?.recurringRuleId,
             createdAt = existingTx?.createdAt ?: System.currentTimeMillis()
         )
+        // Clean up replaced receipt file when editing an existing transaction
+        if (existingTx?.receiptPath != null && existingTx.receiptPath != receiptPath) {
+            receiptStorage.deleteReceipt(existingTx.receiptPath)
+        }
+        newlyPickedReceiptPath = null
         onSave(entity, splitEntities, selectedTagIds.toList())
         onDismiss()
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::dismissWithCleanup,
         sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
@@ -367,23 +446,33 @@ fun TransactionEntrySheet(
                             selected = txType == mode,
                             onClick = {
                                 txType = mode
+                                validationError = null
                                 if (mode == TransactionType.EXPENSE || mode == TransactionType.INCOME) {
                                     val kind = if (mode == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
-                                    val firstCat = categories.firstOrNull { it.kind == kind && it.parentId == null && !it.isArchived }
+                                    val validCats = categories.filter { it.kind == kind && it.parentId == null && !it.isArchived }
+                                    val firstCat = validCats.firstOrNull()
+                                    val validIds = validCats.map { it.id }.toSet()
                                     selectedCategoryId = firstCat?.id
                                     selectedSubcategoryId = null
+                                    if (firstCat != null && splitLines.isNotEmpty()) {
+                                        for (i in splitLines.indices) {
+                                            if (splitLines[i].categoryId !in validIds) {
+                                                splitLines[i] = splitLines[i].copy(categoryId = firstCat.id, subcategoryId = null)
+                                            }
+                                        }
+                                    }
                                 }
                             },
                             shape = SegmentedButtonDefaults.itemShape(idx, modes.size)
                         ) {
-                            Text(label, maxLines = 1)
+                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
                 if (existingTx != null && onDelete != null) {
                     IconButton(onClick = {
                         onDelete(existingTx.id)
-                        onDismiss()
+                        dismissWithCleanup()
                     }) {
                         Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                     }
@@ -418,20 +507,31 @@ fun TransactionEntrySheet(
                         }
                         Text(
                             text = displayExpr,
-                            fontSize = 30.sp,
+                            style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
-                            color = accentColor
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (!isSplit && CalculatorEngine.hasOperator(expression)) {
-                            val preview = CalculatorEngine.evaluateToDisplay(expression, srcCurrency.decimals)
+                            val preview = CalculatorEngine.evaluateToDisplayOrNull(expression, srcCurrency.decimals)
                             Text(
-                                text = "= $preview ${srcCurrency.code}",
+                                text = if (preview != null) "= $preview ${srcCurrency.code}" else errorDivideByZero,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (preview != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                             )
                         }
                     }
                 }
+            }
+
+            if (validationError != null) {
+                Text(
+                    text = validationError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
             // Account selector row
@@ -444,7 +544,10 @@ fun TransactionEntrySheet(
                 items(accounts.filter { !it.isArchived }, key = { it.id }) { acc ->
                     FilterChip(
                         selected = acc.id == selectedAccountId,
-                        onClick = { selectedAccountId = acc.id },
+                        onClick = {
+                            selectedAccountId = acc.id
+                            validationError = null
+                        },
                         label = { Text("${acc.name} (${acc.currencyCode})") },
                         leadingIcon = {
                             Icon(
@@ -468,7 +571,10 @@ fun TransactionEntrySheet(
                     items(accounts.filter { !it.isArchived && it.id != selectedAccountId }, key = { it.id }) { acc ->
                         FilterChip(
                             selected = acc.id == selectedToAccountId,
-                            onClick = { selectedToAccountId = acc.id },
+                            onClick = {
+                                selectedToAccountId = acc.id
+                                validationError = null
+                            },
                             label = { Text("${acc.name} (${acc.currencyCode})") }
                         )
                     }
@@ -476,7 +582,10 @@ fun TransactionEntrySheet(
                 if (isCrossCurrencyTransfer) {
                     OutlinedTextField(
                         value = customToAmountText,
-                        onValueChange = { customToAmountText = it },
+                        onValueChange = {
+                            customToAmountText = it
+                            validationError = null
+                        },
                         label = { Text("${stringResource(R.string.destination_amount)} (${dstCurrency.code})") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -499,6 +608,7 @@ fun TransactionEntrySheet(
                         checked = isSplit,
                         onCheckedChange = { enabled ->
                             isSplit = enabled
+                            validationError = null
                             if (enabled && splitLines.isEmpty()) {
                                 val firstCat = selectedCategoryId ?: topCategories.firstOrNull()?.id ?: 0L
                                 val secondCat = topCategories.firstOrNull { it.id != firstCat }?.id ?: firstCat
@@ -575,19 +685,22 @@ fun TransactionEntrySheet(
                                             splitLines[idx] = line.copy(categoryId = nextCat.id, subcategoryId = null)
                                         }
                                     },
-                                    label = { Text(lineCat?.name ?: "Category", maxLines = 1) },
+                                    label = { Text(lineCat?.name ?: stringResource(R.string.category), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     modifier = Modifier.weight(1.2f)
                                 )
                                 OutlinedTextField(
                                     value = line.amountText,
-                                    onValueChange = { splitLines[idx] = line.copy(amountText = it) },
+                                    onValueChange = {
+                                        splitLines[idx] = line.copy(amountText = it)
+                                        validationError = null
+                                    },
                                     placeholder = { Text("0") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (splitLines.size > 2) {
                                     IconButton(onClick = { splitLines.removeAt(idx) }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = null)
+                                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.delete))
                                     }
                                 }
                             }
@@ -625,7 +738,13 @@ fun TransactionEntrySheet(
                     leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 )
                 if (receiptPath != null) {
-                    IconButton(onClick = { receiptPath = null }) {
+                    IconButton(onClick = {
+                        if (receiptPath == newlyPickedReceiptPath && receiptPath != existingTx?.receiptPath) {
+                            receiptStorage.deleteReceipt(receiptPath)
+                            newlyPickedReceiptPath = null
+                        }
+                        receiptPath = null
+                    }) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.remove_receipt))
                     }
                 }
@@ -683,8 +802,12 @@ fun TransactionEntrySheet(
                     expression = expression,
                     decimals = srcCurrency.decimals,
                     accentColor = accentColor,
-                    onExpressionChange = { expression = it },
-                    onConfirm = { triggerSave() }
+                    onExpressionChange = {
+                        expression = it
+                        validationError = null
+                    },
+                    onConfirm = { triggerSave() },
+                    onError = { validationError = errorDivideByZero }
                 )
             } else {
                 androidx.compose.material3.Button(
@@ -699,12 +822,16 @@ fun TransactionEntrySheet(
     }
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = timestamp)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = PeriodCalculator.localMillisToUtcMidnightMillis(timestamp)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { timestamp = it }
+                    datePickerState.selectedDateMillis?.let {
+                        timestamp = PeriodCalculator.utcDateMillisToLocalMillis(it)
+                    }
                     showDatePicker = false
                 }) {
                     Text(stringResource(R.string.confirm))
@@ -725,12 +852,14 @@ fun TransactionEntrySheet(
             onDismissRequest = { showNewTagDialog = false },
             title = { Text(stringResource(R.string.add_tag)) },
             text = {
-                OutlinedTextField(
-                    value = newTagName,
-                    onValueChange = { newTagName = it },
-                    singleLine = true,
-                    placeholder = { Text("vacation, work, urgent…") }
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = newTagName,
+                        onValueChange = { newTagName = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.tag_placeholder)) }
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
