@@ -1,0 +1,10 @@
+Initial 1.0.0 release of OpenMoney:
+- Complete 1Money-inspired 5-tab workflow with 1-tap built-in calculator entry
+- Zero INTERNET permission, 100% offline SQLite Room ledger with recalculateBalances()
+- Accounts, Savings Goals, Credit Cards, Per-Person Debt/IOU ledger
+- Split transactions, subcategories, tags, and local receipt photos
+- 160+ currencies + custom currencies & manual exchange rates
+- Smart budgets with Daily Safe-to-Spend, custom payday, and rollover
+- Monthly Calendar view, recurring transactions (Auto-post & Remind-to-confirm)
+- Plain JSON, AES-256 encrypted backups, SAF auto-backup retention, CSV, 1Money CSV migration, and offline PDF reports
+- PIN + Biometric lock, Privacy Mode, FLAG_SECURE, Glance widgets, and English + Arabic RTL

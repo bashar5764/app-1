@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenMoney</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_accounts">الحسابات</string>
+    <string name="tab_categories">الفئات</string>
+    <string name="tab_transactions">المعاملات</string>
+    <string name="tab_budget">الميزانية</string>
+    <string name="tab_overview">نظرة عامة</string>
+
+    <!-- Shortcuts & Widgets -->
+    <string name="shortcut_add_expense">إضافة مصروف</string>
+    <string name="shortcut_add_income">إضافة دخل</string>
+    <string name="shortcut_add_transfer">تحويل</string>
+    <string name="widget_balance_summary_name">ملخص OpenMoney</string>
+    <string name="widget_balance_summary_desc">يعرض صافي الرصيد والدخل والمصاريف الشهرية مع أزرار الإضافة السريعة.</string>
+    <string name="widget_quick_add_name">إضافة سريعة OpenMoney</string>
+    <string name="widget_quick_add_desc">اختصارات بلمسة واحدة لتسجيل المصروف أو الدخل أو التحويل.</string>
+
+    <!-- Common Actions -->
+    <string name="save">حفظ</string>
+    <string name="cancel">إلغاء</string>
+    <string name="delete">حذف</string>
+    <string name="edit">تعديل</string>
+    <string name="add">إضافة</string>
+    <string name="done">تم</string>
+    <string name="close">إغلاق</string>
+    <string name="confirm">تأكيد</string>
+    <string name="skip">تخطي</string>
+    <string name="next">التالي</string>
+    <string name="back">رجوع</string>
+    <string name="search">بحث</string>
+    <string name="filter">تصفية</string>
+    <string name="clear">مسح</string>
+    <string name="settings">الإعدادات</string>
+    <string name="all">الكل</string>
+    <string name="none">بدون</string>
+    <string name="note">ملاحظة</string>
+    <string name="amount">المبلغ</string>
+    <string name="date">التاريخ</string>
+    <string name="currency">العملة</string>
+    <string name="icon">الأيقونة</string>
+    <string name="color">اللون</string>
+    <string name="name">الاسم</string>
+    <string name="today">اليوم</string>
+    <string name="yesterday">أمس</string>
+
+    <!-- Transaction Types -->
+    <string name="expense">مصروف</string>
+    <string name="income">دخل</string>
+    <string name="transfer">تحويل</string>
+    <string name="adjustment">تسوية رصيد</string>
+    <string name="debt_lent">أقرضت</string>
+    <string name="debt_borrowed">اقترضت</string>
+    <string name="split_transaction">تقسيم المعاملة</string>
+    <string name="add_split_line">إضافة بند تقسيم</string>
+    <string name="receipt_photo">صورة الإيصال</string>
+    <string name="attach_receipt">إرفاق إيصال</string>
+    <string name="remove_receipt">إزالة الإيصال</string>
+    <string name="tags">الوسوم</string>
+    <string name="add_tag">إضافة وسم</string>
+    <string name="subcategory">فئة فرعية</string>
+    <string name="exchange_rate">سعر الصرف</string>
+    <string name="destination_amount">المبلغ المستلم</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">مرحباً بك في OpenMoney</string>
+    <string name="onboarding_subtitle">مدير مالي مجاني ومفتوح المصدر يعمل بالكامل بدون إنترنت. بدون تتبع وبدون صلاحية إنترنت.</string>
+    <string name="onboarding_step1_title">اختر عملتك الأساسية</string>
+    <string name="onboarding_step2_title">كيف تفضل أن تبدأ؟</string>
+    <string name="onboarding_starter_pack">البدء بحسابات وفئات افتراضية</string>
+    <string name="onboarding_starter_pack_desc">ينشئ حساب نقدي وبطاقة بنكية وفئات وفئات فرعية جاهزة بأسلوب 1Money.</string>
+    <string name="onboarding_blank">البدء من الصفر</string>
+    <string name="onboarding_blank_desc">ابدأ بسجل فارغ وأضف حساباتك وفئاتك بنفسك.</string>
+    <string name="onboarding_import_1money">استيراد من ملف CSV لتطبيق 1Money</string>
+    <string name="onboarding_import_1money_desc">انقل حساباتك وفئاتك ومعاملاتك السابقة مباشرةً من ملف تصدير 1Money.</string>
+
+    <!-- Accounts & Debts -->
+    <string name="total_balance">إجمالي الرصيد</string>
+    <string name="net_worth">صافي الثروة</string>
+    <string name="regular_accounts">الحسابات</string>
+    <string name="savings_goals">أهداف الادخار</string>
+    <string name="credit_cards">بطاقات الائتمان</string>
+    <string name="debts_and_people">الديون والأشخاص</string>
+    <string name="add_account">إضافة حساب</string>
+    <string name="edit_account">تعديل حساب</string>
+    <string name="account_type">نوع الحساب</string>
+    <string name="type_regular">عادي (نقد / بنك)</string>
+    <string name="type_savings">هدف ادخار</string>
+    <string name="type_credit">بطاقة ائتمان</string>
+    <string name="type_debt">حساب دين</string>
+    <string name="initial_balance">الرصيد الافتتاحي</string>
+    <string name="target_goal">الهدف المستهدف</string>
+    <string name="credit_limit">الحد الائتماني</string>
+    <string name="due_day_of_month">يوم الاستحقاق الشهري (1–31)</string>
+    <string name="exclude_from_total">استثناء من إجمالي الرصيد</string>
+    <string name="archive_account">أرشفة الحساب</string>
+    <string name="they_owe_me">لي عندهم</string>
+    <string name="i_owe">عليّ لهم</string>
+    <string name="settled">مسدّد</string>
+    <string name="add_person">إضافة شخص</string>
+    <string name="record_debt_entry">تسجيل قرض / سداد</string>
+    <string name="move_account_money">تحريك مبلغ فعلي من/إلى حساب</string>
+    <string name="note_only_iou">ملاحظة فقط (دون تعديل رصيد الحساب)</string>
+    <string name="per_currency_breakdown">حسب العملة</string>
+    <string name="from_account">من حساب</string>
+    <string name="to_account">إلى حساب</string>
+    <string name="select_account">اختر الحساب</string>
+    <string name="repayment">سداد</string>
+
+    <!-- Categories -->
+    <string name="expenses_mode">المصاريف</string>
+    <string name="income_mode">الدخل</string>
+    <string name="add_category">إضافة فئة</string>
+    <string name="edit_category">تعديل الفئة</string>
+    <string name="add_subcategory">إضافة فئة فرعية</string>
+    <string name="tap_category_hint">اضغط على أي فئة للتسجيل بلمسة واحدة</string>
+    <string name="manage_categories">إدارة الفئات</string>
+
+    <!-- Transactions & Calendar -->
+    <string name="list_view">قائمة</string>
+    <string name="calendar_view">تقويم</string>
+    <string name="search_transactions">ابحث في الملاحظات والفئات والوسوم…</string>
+    <string name="no_transactions">لا توجد معاملات في هذه الفترة</string>
+    <string name="upcoming_scheduled">الدفعات المجدولة القادمة</string>
+    <string name="confirm_now">تسجيل الآن</string>
+
+    <!-- Periods -->
+    <string name="period_day">يوم</string>
+    <string name="period_week">أسبوع</string>
+    <string name="period_biweek">أسبوعين</string>
+    <string name="period_month">شهر</string>
+    <string name="period_year">سنة</string>
+    <string name="period_all">الكل</string>
+    <string name="period_custom">مخصص</string>
+
+    <!-- Budget -->
+    <string name="overall_budget">الميزانية العامة</string>
+    <string name="category_budgets">ميزانيات الفئات</string>
+    <string name="add_budget">إضافة ميزانية</string>
+    <string name="edit_budget">تعديل الميزانية</string>
+    <string name="budget_limit">حد الميزانية</string>
+    <string name="spent">المصروف</string>
+    <string name="remaining">المتبقي</string>
+    <string name="over_budget">تجاوز الميزانية</string>
+    <string name="safe_to_spend_today">المتاح للصرف اليوم</string>
+    <string name="days_left_fmt">متبقي %1$d يوم</string>
+    <string name="rollover_enabled">ترحيل الفائض أو العجز للفترة التالية</string>
+    <string name="budget_period_type">دورة الميزانية</string>
+    <string name="budget_warning_near">اقتراب من حد الميزانية</string>
+    <string name="budget_warning_over">تم تجاوز الميزانية</string>
+
+    <!-- Overview -->
+    <string name="cashflow">التدفق النقدي</string>
+    <string name="net_cashflow">صافي التدفق</string>
+    <string name="spending_by_category">المصاريف حسب الفئة</string>
+    <string name="income_by_category">الدخل حسب الفئة</string>
+    <string name="income_vs_expense">مقارنة الدخل والمصاريف</string>
+    <string name="net_worth_trend">تطور صافي الثروة</string>
+    <string name="account_breakdown">توزيع الحسابات</string>
+    <string name="export_pdf_report">تصدير تقرير PDF</string>
+    <string name="subcategory_breakdown">تفصيل الفئات الفرعية</string>
+
+    <!-- Recurring -->
+    <string name="recurring_transactions">المعاملات المتكررة والمجدولة</string>
+    <string name="add_recurring">إضافة قاعدة متكررة</string>
+    <string name="frequency">التكرار</string>
+    <string name="freq_daily">يومي</string>
+    <string name="freq_weekly">أسبوعي</string>
+    <string name="freq_biweekly">كل أسبوعين</string>
+    <string name="freq_monthly">شهري</string>
+    <string name="freq_yearly">سنوي</string>
+    <string name="auto_post">تسجيل تلقائي عند الاستحقاق</string>
+    <string name="remind_to_confirm">تذكيري للتأكيد</string>
+    <string name="next_due">الاستحقاق القادم</string>
+    <string name="pending_confirmations">بانتظار التأكيد</string>
+
+    <!-- Settings, Security & Backup -->
+    <string name="section_appearance">المظهر واللغة</string>
+    <string name="theme_mode">السمة</string>
+    <string name="theme_system">حسب النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_amoled">أسود AMOLED</string>
+    <string name="dynamic_color">ألوان Material You الديناميكية</string>
+    <string name="language">اللغة</string>
+    <string name="lang_system">لغة النظام</string>
+    <string name="lang_en">English</string>
+    <string name="lang_ar">العربية</string>
+
+    <string name="section_finance">العملات والدورة المالية</string>
+    <string name="base_currency">العملة الأساسية</string>
+    <string name="exchange_rates">أسعار الصرف اليدوية</string>
+    <string name="custom_currencies">عملات مخصصة</string>
+    <string name="month_start_day">يوم بداية الشهر المالي (يوم الراتب)</string>
+
+    <string name="section_security">الأمان والخصوصية</string>
+    <string name="app_lock_pin">قفل التطبيق برمز PIN</string>
+    <string name="set_pin">تعيين / تغيير الرمز</string>
+    <string name="remove_pin">إزالة الرمز</string>
+    <string name="biometric_unlock">الفتح بالبصمة / المقاييس الحيوية</string>
+    <string name="privacy_mode">وضع الخصوصية (إخفاء المبالغ)</string>
+    <string name="screen_security">منع لقطات الشاشة وإخفاء المعاينة</string>
+    <string name="enter_pin">أدخل رمز PIN</string>
+    <string name="wrong_pin">رمز PIN غير صحيح</string>
+    <string name="unlock_with_biometrics">الفتح بالبصمة</string>
+
+    <string name="section_data">النسخ الاحتياطي والترحيل وسلامة البيانات</string>
+    <string name="export_json_backup">تصدير نسخة JSON</string>
+    <string name="import_json_backup">استعادة نسخة JSON</string>
+    <string name="export_encrypted_backup">تصدير نسخة مشفّرة AES-256</string>
+    <string name="import_encrypted_backup">استعادة نسخة مشفّرة</string>
+    <string name="export_sqlite_backup">تصدير قاعدة بيانات SQLite</string>
+    <string name="export_csv">تصدير المعاملات (CSV)</string>
+    <string name="import_csv">استيراد ملف OpenMoney CSV</string>
+    <string name="import_1money_csv">استيراد من تطبيق 1Money CSV</string>
+    <string name="auto_backup_folder">مجلد النسخ الاحتياطي التلقائي</string>
+    <string name="auto_backup_retention">الاحتفاظ بآخر N نسخة تلقائية</string>
+    <string name="recalculate_balances">التحقق من الأرصدة وإصلاحها</string>
+    <string name="recalculate_balances_desc">إعادة احتساب رصيد كل حساب بدقة من سجل المعاملات.</string>
+    <string name="backup_password">كلمة مرور النسخة الاحتياطية</string>
+
+    <string name="section_about">حول OpenMoney</string>
+    <string name="about_foss">مجاني ومفتوح المصدر بالكامل (GPL-3.0) • بدون صلاحية إنترنت</string>
+    <string name="notif_channel_alerts">التنبيهات والتذكيرات المالية</string>
+    <string name="notif_channel_alerts_desc">تذكيرات الدفعات المتكررة ومواعيد بطاقات الائتمان وتحذيرات الميزانية.</string>
+</resources>

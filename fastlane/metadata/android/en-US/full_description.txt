@@ -1,0 +1,14 @@
+OpenMoney is a free, open-source (GPL-3.0), 100% offline personal finance, expense tracker, and budget manager for Android inspired by 1Money — with zero ads, zero tracking, zero proprietary SDKs, and ZERO INTERNET permission.
+
+Key Features:
+• 5-Tab 1Money Workflow: Accounts, Categories (with central donut chart and 1-tap built-in calculator entry), Transactions (List + Monthly Calendar Grid), Budget, and Overview.
+• Exact Minor-Unit Ledger & Self-Healing Integrity: Integer minor-unit / BigDecimal math with atomic balance updates and one-tap Verify & Repair Balances.
+• Accounts, Savings Goals, Credit Cards & Debts: Regular accounts, savings goals with progress bars, credit cards with limits and due-day reminders, and a Per-Person Debt/IOU ledger supporting both real account movements and note-only IOUs.
+• Unlimited Categories, Subcategories, Tags, Splits & Receipts: Split a single payment across multiple categories and attach locally stored receipt photos.
+• Multi-Currency (160+ Currencies + Custom): Supports manual custom exchange rates per currency and cross-currency transfers.
+• Smart Budgets & Daily Safe-to-Spend: Overall and category budgets with Daily/Weekly/Biweekly/Monthly cycles, custom payday start-of-month, optional rollover, and 80%/100% alerts.
+• Recurring & Scheduled Rules: Auto-post or Remind-to-confirm modes via WorkManager.
+• Backup, Migration & Reports: Plain JSON, AES-256-GCM password-encrypted backups, raw SQLite export, automatic scheduled local SAF backups with retention, CSV export/import, direct 1Money CSV migration, and offline PDF financial reports.
+• Security & Privacy: PIN + Biometric lock, Privacy Mode (hide amounts), and FLAG_SECURE screenshot/recents protection.
+• Home Screen Glance Widgets & Launcher Shortcuts.
+• English & Arabic (full RTL) with Light, Dark, AMOLED Black, and Material You themes.

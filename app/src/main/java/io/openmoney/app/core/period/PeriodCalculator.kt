@@ -1,0 +1,149 @@
+package io.openmoney.app.core.period
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+enum class PeriodType {
+    DAY, WEEK, BIWEEK, MONTH, YEAR, ALL, CUSTOM
+}
+
+data class DatePeriod(
+    val type: PeriodType,
+    val startDate: LocalDate,
+    val endDate: LocalDate // inclusive
+) {
+    fun startEpochMillis(zoneId: ZoneId = ZoneId.systemDefault()): Long =
+        startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+    fun endEpochMillisExclusive(zoneId: ZoneId = ZoneId.systemDefault()): Long =
+        endDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+    fun totalDays(): Long = ChronoUnit.DAYS.between(startDate, endDate) + 1
+
+    fun remainingDaysInclusive(today: LocalDate = LocalDate.now()): Long {
+        if (today.isAfter(endDate)) return 0L
+        val effectiveStart = if (today.isBefore(startDate)) startDate else today
+        return ChronoUnit.DAYS.between(effectiveStart, endDate) + 1
+    }
+
+    fun formatLabel(locale: Locale = Locale.getDefault()): String {
+        val monthYearFmt = DateTimeFormatter.ofPattern("MMMM yyyy", locale)
+        val dayFmt = DateTimeFormatter.ofPattern("d MMM yyyy", locale)
+        val shortDayFmt = DateTimeFormatter.ofPattern("d MMM", locale)
+        return when (type) {
+            PeriodType.DAY -> startDate.format(dayFmt)
+            PeriodType.WEEK, PeriodType.BIWEEK, PeriodType.CUSTOM ->
+                "${startDate.format(shortDayFmt)} – ${endDate.format(dayFmt)}"
+            PeriodType.MONTH -> {
+                if (startDate.dayOfMonth == 1 && endDate == startDate.withDayOfMonth(startDate.lengthOfMonth())) {
+                    startDate.format(monthYearFmt)
+                } else {
+                    "${startDate.format(shortDayFmt)} – ${endDate.format(shortDayFmt)}"
+                }
+            }
+            PeriodType.YEAR -> startDate.year.toString()
+            PeriodType.ALL -> "All Time"
+        }
+    }
+}
+
+object PeriodCalculator {
+    fun currentPeriod(
+        type: PeriodType,
+        anchor: LocalDate = LocalDate.now(),
+        monthStartDay: Int = 1,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY
+    ): DatePeriod {
+        val safeStartDay = monthStartDay.coerceIn(1, 28)
+        return when (type) {
+            PeriodType.DAY -> DatePeriod(type, anchor, anchor)
+            PeriodType.WEEK -> {
+                val start = anchor.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+                DatePeriod(type, start, start.plusDays(6))
+            }
+            PeriodType.BIWEEK -> {
+                val start = anchor.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+                DatePeriod(type, start, start.plusDays(13))
+            }
+            PeriodType.MONTH -> {
+                val start = if (anchor.dayOfMonth >= safeStartDay) {
+                    anchor.withDayOfMonth(safeStartDay)
+                } else {
+                    anchor.minusMonths(1).withDayOfMonth(safeStartDay)
+                }
+                val end = start.plusMonths(1).minusDays(1)
+                DatePeriod(type, start, end)
+            }
+            PeriodType.YEAR -> {
+                val start = LocalDate.of(anchor.year, 1, 1)
+                val end = LocalDate.of(anchor.year, 12, 31)
+                DatePeriod(type, start, end)
+            }
+            PeriodType.ALL -> {
+                DatePeriod(type, LocalDate.of(1970, 1, 1), LocalDate.of(2100, 12, 31))
+            }
+            PeriodType.CUSTOM -> {
+                DatePeriod(type, anchor.withDayOfMonth(1), anchor)
+            }
+        }
+    }
+
+    fun shift(period: DatePeriod, delta: Long, monthStartDay: Int = 1): DatePeriod {
+        if (delta == 0L || period.type == PeriodType.ALL) return period
+        return when (period.type) {
+            PeriodType.DAY -> {
+                val d = period.startDate.plusDays(delta)
+                DatePeriod(PeriodType.DAY, d, d)
+            }
+            PeriodType.WEEK -> {
+                val s = period.startDate.plusWeeks(delta)
+                DatePeriod(PeriodType.WEEK, s, s.plusDays(6))
+            }
+            PeriodType.BIWEEK -> {
+                val s = period.startDate.plusWeeks(delta * 2)
+                DatePeriod(PeriodType.BIWEEK, s, s.plusDays(13))
+            }
+            PeriodType.MONTH -> {
+                val safe = monthStartDay.coerceIn(1, 28)
+                val s = period.startDate.plusMonths(delta).withDayOfMonth(safe)
+                DatePeriod(PeriodType.MONTH, s, s.plusMonths(1).minusDays(1))
+            }
+            PeriodType.YEAR -> {
+                val y = period.startDate.year + delta.toInt()
+                DatePeriod(PeriodType.YEAR, LocalDate.of(y, 1, 1), LocalDate.of(y, 12, 31))
+            }
+            PeriodType.CUSTOM -> {
+                val span = period.totalDays()
+                val s = period.startDate.plusDays(span * delta)
+                DatePeriod(PeriodType.CUSTOM, s, s.plusDays(span - 1))
+            }
+            PeriodType.ALL -> period
+        }
+    }
+
+    /**
+     * Minus-inspired Safe-to-Spend daily allowance:
+     * remainingBudgetMinor / remainingDaysInclusive (floored to 0 if overspent or period ended).
+     */
+    fun safeToSpendPerDayMinor(
+        limitMinor: Long,
+        spentMinor: Long,
+        period: DatePeriod,
+        today: LocalDate = LocalDate.now()
+    ): Long {
+        val remaining = limitMinor - spentMinor
+        if (remaining <= 0L) return 0L
+        val daysLeft = period.remainingDaysInclusive(today)
+        if (daysLeft <= 0L) return 0L
+        return remaining / daysLeft
+    }
+
+    fun epochMillisToLocalDate(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
+        Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+}

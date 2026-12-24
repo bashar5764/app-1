@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_expense"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_expense"
+        android:shortcutShortLabel="@string/shortcut_add_expense"
+        android:shortcutLongLabel="@string/shortcut_add_expense">
+        <intent
+            android:action="io.openmoney.app.ACTION_QUICK_EXPENSE"
+            android:targetPackage="io.openmoney.app"
+            android:targetClass="io.openmoney.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_income"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_income"
+        android:shortcutShortLabel="@string/shortcut_add_income"
+        android:shortcutLongLabel="@string/shortcut_add_income">
+        <intent
+            android:action="io.openmoney.app.ACTION_QUICK_INCOME"
+            android:targetPackage="io.openmoney.app"
+            android:targetClass="io.openmoney.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_transfer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_transfer"
+        android:shortcutShortLabel="@string/shortcut_add_transfer"
+        android:shortcutLongLabel="@string/shortcut_add_transfer">
+        <intent
+            android:action="io.openmoney.app.ACTION_QUICK_TRANSFER"
+            android:targetPackage="io.openmoney.app"
+            android:targetClass="io.openmoney.app.MainActivity" />
+    </shortcut>
+</shortcuts>

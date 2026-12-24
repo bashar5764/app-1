@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenMoney</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_accounts">Accounts</string>
+    <string name="tab_categories">Categories</string>
+    <string name="tab_transactions">Transactions</string>
+    <string name="tab_budget">Budget</string>
+    <string name="tab_overview">Overview</string>
+
+    <!-- Shortcuts & Widgets -->
+    <string name="shortcut_add_expense">Add Expense</string>
+    <string name="shortcut_add_income">Add Income</string>
+    <string name="shortcut_add_transfer">Transfer</string>
+    <string name="widget_balance_summary_name">OpenMoney Summary</string>
+    <string name="widget_balance_summary_desc">Shows total net worth, monthly income/expense, and quick add buttons.</string>
+    <string name="widget_quick_add_name">OpenMoney Quick Add</string>
+    <string name="widget_quick_add_desc">One-tap shortcuts to record expenses, income, or transfers.</string>
+
+    <!-- Common Actions -->
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="edit">Edit</string>
+    <string name="add">Add</string>
+    <string name="done">Done</string>
+    <string name="close">Close</string>
+    <string name="confirm">Confirm</string>
+    <string name="skip">Skip</string>
+    <string name="next">Next</string>
+    <string name="back">Back</string>
+    <string name="search">Search</string>
+    <string name="filter">Filter</string>
+    <string name="clear">Clear</string>
+    <string name="settings">Settings</string>
+    <string name="all">All</string>
+    <string name="none">None</string>
+    <string name="note">Note</string>
+    <string name="amount">Amount</string>
+    <string name="date">Date</string>
+    <string name="currency">Currency</string>
+    <string name="icon">Icon</string>
+    <string name="color">Color</string>
+    <string name="name">Name</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+
+    <!-- Transaction Types -->
+    <string name="expense">Expense</string>
+    <string name="income">Income</string>
+    <string name="transfer">Transfer</string>
+    <string name="adjustment">Adjustment</string>
+    <string name="debt_lent">Lent</string>
+    <string name="debt_borrowed">Borrowed</string>
+    <string name="split_transaction">Split Transaction</string>
+    <string name="add_split_line">Add Split Line</string>
+    <string name="receipt_photo">Receipt Photo</string>
+    <string name="attach_receipt">Attach Receipt</string>
+    <string name="remove_receipt">Remove Receipt</string>
+    <string name="tags">Tags</string>
+    <string name="add_tag">Add Tag</string>
+    <string name="subcategory">Subcategory</string>
+    <string name="exchange_rate">Exchange Rate</string>
+    <string name="destination_amount">Destination Amount</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Welcome to OpenMoney</string>
+    <string name="onboarding_subtitle">Free, open-source, 100% offline money manager. Zero tracking, zero internet permission.</string>
+    <string name="onboarding_step1_title">Choose Your Base Currency</string>
+    <string name="onboarding_step2_title">How Would You Like to Start?</string>
+    <string name="onboarding_starter_pack">Start with Default Accounts &amp; Categories</string>
+    <string name="onboarding_starter_pack_desc">Creates Cash, Bank Card, and ready-to-use 1Money-style categories &amp; subcategories.</string>
+    <string name="onboarding_blank">Start Blank</string>
+    <string name="onboarding_blank_desc">Start with an empty ledger and add your own accounts &amp; categories.</string>
+    <string name="onboarding_import_1money">Import from 1Money CSV</string>
+    <string name="onboarding_import_1money_desc">Migrate your existing accounts, categories, and transactions directly from a 1Money CSV export.</string>
+
+    <!-- Accounts & Debts -->
+    <string name="total_balance">Total Balance</string>
+    <string name="net_worth">Net Worth</string>
+    <string name="regular_accounts">Accounts</string>
+    <string name="savings_goals">Savings Goals</string>
+    <string name="credit_cards">Credit Cards</string>
+    <string name="debts_and_people">Debts &amp; People</string>
+    <string name="add_account">Add Account</string>
+    <string name="edit_account">Edit Account</string>
+    <string name="account_type">Account Type</string>
+    <string name="type_regular">Regular (Cash / Bank)</string>
+    <string name="type_savings">Savings Goal</string>
+    <string name="type_credit">Credit Card</string>
+    <string name="type_debt">Debt Account</string>
+    <string name="initial_balance">Initial Balance</string>
+    <string name="target_goal">Savings Target</string>
+    <string name="credit_limit">Credit Limit</string>
+    <string name="due_day_of_month">Due Day of Month (1–31)</string>
+    <string name="exclude_from_total">Exclude from Total Balance</string>
+    <string name="archive_account">Archive Account</string>
+    <string name="they_owe_me">Owed to Me</string>
+    <string name="i_owe">I Owe</string>
+    <string name="settled">Settled</string>
+    <string name="add_person">Add Person</string>
+    <string name="record_debt_entry">Record Loan / Repayment</string>
+    <string name="move_account_money">Move real money through an account</string>
+    <string name="note_only_iou">Note only (do not change account balance)</string>
+    <string name="per_currency_breakdown">By Currency</string>
+    <string name="from_account">From Account</string>
+    <string name="to_account">To Account</string>
+    <string name="select_account">Select Account</string>
+    <string name="repayment">Repayment</string>
+
+    <!-- Categories -->
+    <string name="expenses_mode">Expenses</string>
+    <string name="income_mode">Income</string>
+    <string name="add_category">Add Category</string>
+    <string name="edit_category">Edit Category</string>
+    <string name="add_subcategory">Add Subcategory</string>
+    <string name="tap_category_hint">Tap any category to log in 1 tap</string>
+    <string name="manage_categories">Manage Categories</string>
+
+    <!-- Transactions & Calendar -->
+    <string name="list_view">List</string>
+    <string name="calendar_view">Calendar</string>
+    <string name="search_transactions">Search notes, categories, tags…</string>
+    <string name="no_transactions">No transactions in this period</string>
+    <string name="upcoming_scheduled">Upcoming Scheduled</string>
+    <string name="confirm_now">Record Now</string>
+
+    <!-- Periods -->
+    <string name="period_day">Day</string>
+    <string name="period_week">Week</string>
+    <string name="period_biweek">Biweek</string>
+    <string name="period_month">Month</string>
+    <string name="period_year">Year</string>
+    <string name="period_all">All Time</string>
+    <string name="period_custom">Custom</string>
+
+    <!-- Budget -->
+    <string name="overall_budget">Overall Budget</string>
+    <string name="category_budgets">Category Budgets</string>
+    <string name="add_budget">Add Budget</string>
+    <string name="edit_budget">Edit Budget</string>
+    <string name="budget_limit">Budget Limit</string>
+    <string name="spent">Spent</string>
+    <string name="remaining">Remaining</string>
+    <string name="over_budget">Over Budget</string>
+    <string name="safe_to_spend_today">Safe to Spend Today</string>
+    <string name="days_left_fmt">%1$d days left</string>
+    <string name="rollover_enabled">Rollover unused/overspent amount</string>
+    <string name="budget_period_type">Budget Cycle</string>
+    <string name="budget_warning_near">Nearing budget limit</string>
+    <string name="budget_warning_over">Budget exceeded</string>
+
+    <!-- Overview -->
+    <string name="cashflow">Cash Flow</string>
+    <string name="net_cashflow">Net Cash Flow</string>
+    <string name="spending_by_category">Spending by Category</string>
+    <string name="income_by_category">Income by Category</string>
+    <string name="income_vs_expense">Income vs. Expense Trend</string>
+    <string name="net_worth_trend">Net Worth Trend</string>
+    <string name="account_breakdown">Account Breakdown</string>
+    <string name="export_pdf_report">Export PDF Report</string>
+    <string name="subcategory_breakdown">Subcategory Breakdown</string>
+
+    <!-- Recurring -->
+    <string name="recurring_transactions">Recurring &amp; Scheduled</string>
+    <string name="add_recurring">Add Recurring Rule</string>
+    <string name="frequency">Frequency</string>
+    <string name="freq_daily">Daily</string>
+    <string name="freq_weekly">Weekly</string>
+    <string name="freq_biweekly">Biweekly</string>
+    <string name="freq_monthly">Monthly</string>
+    <string name="freq_yearly">Yearly</string>
+    <string name="auto_post">Auto-post when due</string>
+    <string name="remind_to_confirm">Remind me to confirm</string>
+    <string name="next_due">Next Due</string>
+    <string name="pending_confirmations">Pending Confirmations</string>
+
+    <!-- Settings, Security & Backup -->
+    <string name="section_appearance">Appearance &amp; Language</string>
+    <string name="theme_mode">Theme</string>
+    <string name="theme_system">System Default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_amoled">AMOLED Black</string>
+    <string name="dynamic_color">Material You Dynamic Colors</string>
+    <string name="language">Language</string>
+    <string name="lang_system">System Default</string>
+    <string name="lang_en">English</string>
+    <string name="lang_ar">العربية (Arabic)</string>
+
+    <string name="section_finance">Currency &amp; Cycle</string>
+    <string name="base_currency">Base Currency</string>
+    <string name="exchange_rates">Manual Exchange Rates</string>
+    <string name="custom_currencies">Custom Currencies</string>
+    <string name="month_start_day">Budget Month Start Day (Payday)</string>
+
+    <string name="section_security">Security &amp; Privacy</string>
+    <string name="app_lock_pin">PIN App Lock</string>
+    <string name="set_pin">Set / Change PIN</string>
+    <string name="remove_pin">Remove PIN</string>
+    <string name="biometric_unlock">Biometric / Fingerprint Unlock</string>
+    <string name="privacy_mode">Privacy Mode (Hide Amounts)</string>
+    <string name="screen_security">Block Screenshots &amp; Recents Preview</string>
+    <string name="enter_pin">Enter PIN</string>
+    <string name="wrong_pin">Incorrect PIN</string>
+    <string name="unlock_with_biometrics">Unlock with Biometrics</string>
+
+    <string name="section_data">Backup, Migration &amp; Integrity</string>
+    <string name="export_json_backup">Export JSON Backup</string>
+    <string name="import_json_backup">Restore JSON Backup</string>
+    <string name="export_encrypted_backup">Export AES-256 Encrypted Backup</string>
+    <string name="import_encrypted_backup">Restore Encrypted Backup</string>
+    <string name="export_sqlite_backup">Export Raw SQLite Database</string>
+    <string name="export_csv">Export Transactions (CSV)</string>
+    <string name="import_csv">Import OpenMoney CSV</string>
+    <string name="import_1money_csv">Import 1Money CSV</string>
+    <string name="auto_backup_folder">Auto-Backup Folder</string>
+    <string name="auto_backup_retention">Keep Last N Auto-Backups</string>
+    <string name="recalculate_balances">Verify &amp; Repair Balances</string>
+    <string name="recalculate_balances_desc">Recomputes every account balance strictly from the ledger.</string>
+    <string name="backup_password">Backup Password</string>
+
+    <string name="section_about">About OpenMoney</string>
+    <string name="about_foss">100% Free &amp; Open Source (GPL-3.0) • Zero Internet Permission</string>
+    <string name="notif_channel_alerts">Finance Alerts &amp; Reminders</string>
+    <string name="notif_channel_alerts_desc">Recurring payment reminders, credit card due dates, and budget warnings.</string>
+</resources>
