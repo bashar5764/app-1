@@ -37,6 +37,7 @@ interface AccountDao {
     @Update
     suspend fun update(account: AccountEntity)
 
+    @Deprecated("Use setBalance with checked MoneyMath arithmetic")
     @Query("UPDATE accounts SET currentBalanceMinor = currentBalanceMinor + :delta WHERE id = :accountId")
     suspend fun adjustBalance(accountId: Long, delta: Long)
 
@@ -106,7 +107,7 @@ interface TagDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(tag: TagEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(tags: List<TagEntity>)
 
     @Delete
@@ -135,6 +136,13 @@ interface TransactionDao {
 
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :accountId OR toAccountId = :accountId")
     suspend fun countForAccount(accountId: Long): Int
+
+    @Query(
+        "SELECT COUNT(DISTINCT id) FROM transactions " +
+            "WHERE categoryId IN (:categoryIds) OR subcategoryId IN (:categoryIds) " +
+            "OR id IN (SELECT transactionId FROM split_items WHERE categoryId IN (:categoryIds) OR subcategoryId IN (:categoryIds))"
+    )
+    suspend fun countForCategoryIds(categoryIds: List<Long>): Int
 
     @Query("SELECT * FROM transactions WHERE accountId = :accountId OR toAccountId = :accountId")
     suspend fun getForAccount(accountId: Long): List<TransactionEntity>
@@ -179,6 +187,9 @@ interface TransactionDao {
     @Query("DELETE FROM split_items WHERE transactionId = :txId")
     suspend fun deleteSplitItemsForTransaction(txId: Long)
 
+    @Query("UPDATE split_items SET categoryId = -1, subcategoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun clearSplitCategory(categoryId: Long)
+
     @Query("UPDATE split_items SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
     suspend fun clearSplitSubcategory(subcategoryId: Long)
 
@@ -213,8 +224,20 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets ORDER BY id ASC")
     suspend fun getAllBudgets(): List<BudgetEntity>
 
+    @Query("SELECT * FROM budgets WHERE id = :id")
+    suspend fun getById(id: Long): BudgetEntity?
+
     @Query("SELECT * FROM budgets WHERE categoryId IS NULL AND isActive = 1 ORDER BY id ASC LIMIT 1")
     suspend fun getActiveOverallBudget(): BudgetEntity?
+
+    @Query("SELECT * FROM budgets WHERE categoryId IS NULL AND isActive = 1 ORDER BY id ASC")
+    suspend fun getAllActiveOverallBudgets(): List<BudgetEntity>
+
+    @Query("SELECT * FROM budgets WHERE categoryId = :categoryId AND periodType = :periodType AND isActive = 1 ORDER BY id ASC")
+    suspend fun getActiveByCategoryAndPeriod(categoryId: Long, periodType: BudgetPeriod): List<BudgetEntity>
+
+    @Query("SELECT COUNT(*) FROM budgets WHERE categoryId IN (:categoryIds)")
+    suspend fun countForCategoryIds(categoryIds: List<Long>): Int
 
     @Query("DELETE FROM budgets WHERE categoryId = :categoryId")
     suspend fun deleteByCategoryId(categoryId: Long)
@@ -248,6 +271,21 @@ interface RecurringRuleDao {
 
     @Query("SELECT * FROM recurring_rules WHERE id = :id")
     suspend fun getById(id: Long): RecurringRuleEntity?
+
+    @Query("SELECT COUNT(*) FROM recurring_rules WHERE accountId = :accountId OR toAccountId = :accountId")
+    suspend fun countForAccount(accountId: Long): Int
+
+    @Query("DELETE FROM recurring_rules WHERE accountId = :accountId OR toAccountId = :accountId")
+    suspend fun deleteForAccount(accountId: Long)
+
+    @Query("SELECT COUNT(*) FROM recurring_rules WHERE categoryId IN (:categoryIds) OR subcategoryId IN (:categoryIds)")
+    suspend fun countForCategoryIds(categoryIds: List<Long>): Int
+
+    @Query("UPDATE recurring_rules SET categoryId = NULL, subcategoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun clearCategory(categoryId: Long)
+
+    @Query("UPDATE recurring_rules SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
+    suspend fun clearSubcategory(subcategoryId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(rule: RecurringRuleEntity): Long
@@ -341,6 +379,12 @@ interface PersonDao {
 
     @Query("SELECT * FROM person_entries WHERE id = :id")
     suspend fun getEntryById(id: Long): PersonEntryEntity?
+
+    @Query("SELECT * FROM person_entries WHERE personId = :personId ORDER BY timestamp DESC, id DESC")
+    suspend fun getEntriesForPerson(personId: Long): List<PersonEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM person_entries WHERE personId = :personId")
+    suspend fun countEntriesForPerson(personId: Long): Int
 
     @Query("SELECT * FROM person_entries WHERE transactionId = :txId LIMIT 1")
     suspend fun getEntryByTransactionId(txId: Long): PersonEntryEntity?

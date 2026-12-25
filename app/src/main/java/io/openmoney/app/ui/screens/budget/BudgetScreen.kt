@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -39,12 +40,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openmoney.app.R
 import io.openmoney.app.core.money.CurrencyCatalog
@@ -68,80 +74,106 @@ fun BudgetScreen(
     onDeleteBudget: (BudgetEntity) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var editingBudget by remember { mutableStateOf<BudgetEntity?>(null) }
+    val locale = LocalConfiguration.current.locales[0]
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var editingBudgetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteBudgetId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val overallBudgets = budgetProgressList.filter { it.budget.categoryId == null }
     val categoryBudgets = budgetProgressList.filter { it.budget.categoryId != null }
+    val editingBudget = remember(editingBudgetId, budgetProgressList) {
+        editingBudgetId?.let { id -> budgetProgressList.firstOrNull { it.budget.id == id }?.budget }
+    }
+    val pendingDeleteBudget = remember(pendingDeleteBudgetId, budgetProgressList) {
+        pendingDeleteBudgetId?.let { id -> budgetProgressList.firstOrNull { it.budget.id == id }?.budget }
+    }
+    val hasExistingOverall = overallBudgets.isNotEmpty()
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Minus-inspired Daily Safe-to-Spend Hero Card(s) for all Overall Budgets
         items(overallBudgets, key = { it.budget.id }) { overall ->
             val curr = CurrencyCatalog.find(overall.budget.currencyCode, customCurrencies)
+            val daysInt = overall.daysRemaining.toInt().coerceAtLeast(0)
             Card(
-                onClick = { editingBudget = overall.budget },
+                onClick = { editingBudgetId = overall.budget.id },
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.safe_to_spend_today),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = stringResource(R.string.days_left_fmt, overall.daysRemaining.toInt()),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = MoneyMath.format(overall.safeToSpendPerDayMinor, curr, privacyHidden = privacyMode),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = stringResource(R.string.safe_to_spend_today),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        LinearProgressIndicator(
-                            progress = { overall.progressFraction.coerceIn(0f, 1f) },
-                            color = when {
-                                overall.isExceeded -> financeColors.expense
-                                overall.isWarning -> financeColors.warning
-                                else -> MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = pluralStringResource(R.plurals.days_left_fmt, daysInt, daysInt),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "${stringResource(R.string.spent)}: ${MoneyMath.format(overall.spentMinor, curr, privacyHidden = privacyMode)}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                "${stringResource(R.string.budget_limit)}: ${MoneyMath.format(overall.effectiveLimitMinor, curr, privacyHidden = privacyMode)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    }
+                    Text(
+                        text = MoneyMath.formatBidi(overall.safeToSpendPerDayMinor, curr, privacyHidden = privacyMode, locale = locale),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    LinearProgressIndicator(
+                        progress = { overall.progressFraction.coerceIn(0f, 1f) },
+                        color = when {
+                            overall.isExceeded -> financeColors.expense
+                            overall.isWarning -> financeColors.warning
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${stringResource(R.string.spent)}: ${MoneyMath.formatBidi(overall.spentMinor, curr, privacyHidden = privacyMode, locale = locale)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${stringResource(R.string.budget_limit)}: ${MoneyMath.formatBidi(overall.effectiveLimitMinor, curr, privacyHidden = privacyMode, locale = locale)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (overall.missingRateCurrencies.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.missing_rate_warning, overall.missingRateCurrencies.joinToString(", ")),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
+        }
 
-        item {
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -150,18 +182,22 @@ fun BudgetScreen(
                 Text(
                     text = stringResource(R.string.category_budgets),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.width(8.dp))
                 Button(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.add_budget))
+                    Text(stringResource(R.string.add_budget), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
 
         if (budgetProgressList.isEmpty()) {
-            item {
+            item(key = "empty_hint") {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -170,7 +206,7 @@ fun BudgetScreen(
                     Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.overall_budget), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Create an overall budget to unlock your daily Safe-to-Spend allowance, or add per-category limits with rollover and 80%/100% alerts.",
+                            stringResource(R.string.budget_empty_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -184,7 +220,7 @@ fun BudgetScreen(
                 item = item,
                 currency = CurrencyCatalog.find(item.budget.currencyCode, customCurrencies),
                 privacyMode = privacyMode,
-                onClick = { editingBudget = item.budget }
+                onClick = { editingBudgetId = item.budget.id }
             )
         }
     }
@@ -194,11 +230,12 @@ fun BudgetScreen(
             budget = null,
             expenseCategories = categories.filter { it.kind == CategoryKind.EXPENSE && it.parentId == null && !it.isArchived },
             baseCurrency = baseCurrency,
+            hasExistingOverall = hasExistingOverall,
             onSave = {
                 onSaveBudget(it)
                 showCreateDialog = false
             },
-            onDelete = null,
+            onRequestDelete = null,
             onDismiss = { showCreateDialog = false }
         )
     }
@@ -208,15 +245,33 @@ fun BudgetScreen(
             budget = b,
             expenseCategories = categories.filter { it.kind == CategoryKind.EXPENSE && it.parentId == null && !it.isArchived },
             baseCurrency = CurrencyCatalog.find(b.currencyCode, customCurrencies),
+            hasExistingOverall = hasExistingOverall && b.categoryId != null,
             onSave = {
                 onSaveBudget(it)
-                editingBudget = null
+                editingBudgetId = null
             },
-            onDelete = {
-                onDeleteBudget(b)
-                editingBudget = null
+            onRequestDelete = {
+                editingBudgetId = null
+                pendingDeleteBudgetId = b.id
             },
-            onDismiss = { editingBudget = null }
+            onDismiss = { editingBudgetId = null }
+        )
+    }
+
+    pendingDeleteBudget?.let { b ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBudgetId = null },
+            title = { Text(stringResource(R.string.confirm_delete_generic_title)) },
+            text = { Text(stringResource(R.string.confirm_delete_generic_message, b.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteBudgetId = null
+                    onDeleteBudget(b)
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBudgetId = null }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
 }
@@ -229,10 +284,17 @@ private fun BudgetProgressCard(
     onClick: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val locale = LocalConfiguration.current.locales[0]
     val barColor = when {
         item.isExceeded -> financeColors.expense
         item.isWarning -> financeColors.warning
         else -> financeColors.income
+    }
+    val periodLabel = when (item.budget.periodType) {
+        BudgetPeriod.DAILY -> stringResource(R.string.period_day)
+        BudgetPeriod.WEEKLY -> stringResource(R.string.period_week)
+        BudgetPeriod.BIWEEKLY -> stringResource(R.string.period_biweek)
+        BudgetPeriod.MONTHLY -> stringResource(R.string.period_month)
     }
 
     Card(
@@ -249,12 +311,14 @@ private fun BudgetProgressCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.category?.name ?: item.budget.name,
+                        text = item.budget.name.ifBlank { item.category?.name ?: stringResource(R.string.overall_budget) },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${item.budget.periodType.name.lowercase().replaceFirstChar { it.uppercase() }} • ${stringResource(R.string.safe_to_spend_today)}: ${MoneyMath.format(item.safeToSpendPerDayMinor, currency, privacyHidden = privacyMode)}",
+                        text = "$periodLabel • ${stringResource(R.string.safe_to_spend_today)}: ${MoneyMath.formatBidi(item.safeToSpendPerDayMinor, currency, privacyHidden = privacyMode, locale = locale)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -262,7 +326,9 @@ private fun BudgetProgressCard(
                 if (item.isExceeded || item.isWarning) {
                     Icon(
                         imageVector = Icons.Rounded.Warning,
-                        contentDescription = null,
+                        contentDescription = stringResource(
+                            if (item.isExceeded) R.string.budget_warning_over else R.string.budget_warning_near
+                        ),
                         tint = barColor,
                         modifier = Modifier.size(20.dp)
                     )
@@ -281,19 +347,33 @@ private fun BudgetProgressCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "${MoneyMath.format(item.spentMinor, currency, privacyHidden = privacyMode)} / ${MoneyMath.format(item.effectiveLimitMinor, currency, privacyHidden = privacyMode)}",
+                    text = "${MoneyMath.formatBidi(item.spentMinor, currency, privacyHidden = privacyMode, locale = locale)} / ${MoneyMath.formatBidi(item.effectiveLimitMinor, currency, privacyHidden = privacyMode, locale = locale)}",
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.width(8.dp))
+                val remAbs = if (item.remainingMinor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(item.remainingMinor)
                 Text(
                     text = if (item.remainingMinor >= 0L) {
-                        "${stringResource(R.string.remaining)}: ${MoneyMath.format(item.remainingMinor, currency, privacyHidden = privacyMode)}"
+                        "${stringResource(R.string.remaining)}: ${MoneyMath.formatBidi(item.remainingMinor, currency, privacyHidden = privacyMode, locale = locale)}"
                     } else {
-                        "${stringResource(R.string.over_budget)}: ${MoneyMath.format(-item.remainingMinor, currency, privacyHidden = privacyMode)}"
+                        "${stringResource(R.string.over_budget)}: ${MoneyMath.formatBidi(remAbs, currency, privacyHidden = privacyMode, locale = locale)}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = barColor,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.missingRateCurrencies.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.missing_rate_warning, item.missingRateCurrencies.joinToString(", ")),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
         }
@@ -306,19 +386,29 @@ private fun BudgetEditDialog(
     budget: BudgetEntity?,
     expenseCategories: List<CategoryEntity>,
     baseCurrency: CurrencyInfo,
+    hasExistingOverall: Boolean,
     onSave: (BudgetEntity) -> Unit,
-    onDelete: (() -> Unit)?,
+    onRequestDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
-    var selectedCategoryId by remember { mutableStateOf(budget?.categoryId) }
-    var name by remember { mutableStateOf(budget?.name ?: "") }
-    var limitText by remember {
+    val formKey = budget?.id ?: -1L
+    var selectedCategoryId by rememberSaveable(formKey) { mutableStateOf(budget?.categoryId) }
+    var name by rememberSaveable(formKey) { mutableStateOf(budget?.name ?: "") }
+    var limitText by rememberSaveable(formKey) {
         mutableStateOf(
             if (budget != null) MoneyMath.formatPlainMajor(budget.limitMinor, baseCurrency.decimals) else ""
         )
     }
-    var periodType by remember { mutableStateOf(budget?.periodType ?: BudgetPeriod.MONTHLY) }
-    var rollover by remember { mutableStateOf(budget?.rolloverEnabled ?: false) }
+    var periodTypeName by rememberSaveable(formKey) { mutableStateOf((budget?.periodType ?: BudgetPeriod.MONTHLY).name) }
+    val periodType = remember(periodTypeName) {
+        BudgetPeriod.entries.firstOrNull { it.name == periodTypeName } ?: BudgetPeriod.MONTHLY
+    }
+    var rollover by rememberSaveable(formKey) { mutableStateOf(budget?.rolloverEnabled ?: false) }
+    var limitError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val errorInvalidAmount = stringResource(R.string.error_invalid_amount)
+    val defaultOverallName = stringResource(R.string.overall_budget)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -328,9 +418,12 @@ private fun BudgetEditDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(if (budget == null) R.string.add_budget else R.string.edit_budget))
-                if (onDelete != null) {
-                    IconButton(onClick = onDelete) {
+                Text(
+                    stringResource(if (budget == null) R.string.add_budget else R.string.edit_budget),
+                    modifier = Modifier.weight(1f)
+                )
+                if (onRequestDelete != null) {
+                    IconButton(onClick = onRequestDelete) {
                         Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -356,10 +449,30 @@ private fun BudgetEditDialog(
                         )
                     }
                 }
+                if (selectedCategoryId == null && hasExistingOverall) {
+                    Text(
+                        text = stringResource(R.string.overall_budget_overwrite_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalFinanceColors.current.warning
+                    )
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.budget_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = limitText,
-                    onValueChange = { limitText = it },
+                    onValueChange = {
+                        limitText = it
+                        limitError = null
+                    },
                     label = { Text("${stringResource(R.string.budget_limit)} (${baseCurrency.code})") },
+                    isError = limitError != null,
+                    supportingText = limitError?.let { msg -> { Text(msg) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -373,7 +486,7 @@ private fun BudgetEditDialog(
                     ).forEach { (bp, res) ->
                         FilterChip(
                             selected = periodType == bp,
-                            onClick = { periodType = bp },
+                            onClick = { periodTypeName = bp.name },
                             label = { Text(stringResource(res)) }
                         )
                     }
@@ -389,22 +502,30 @@ private fun BudgetEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val minor = MoneyMath.parseToMinorUnits(limitText, baseCurrency.decimals) ?: 0L
-                if (minor <= 0L) return@TextButton
-                val catName = expenseCategories.firstOrNull { it.id == selectedCategoryId }?.name
-                val finalName = name.trim().ifEmpty { catName ?: "Overall Budget" }
-                onSave(
-                    (budget ?: BudgetEntity(name = finalName, limitMinor = minor)).copy(
-                        name = finalName,
-                        categoryId = selectedCategoryId,
-                        limitMinor = minor,
-                        currencyCode = baseCurrency.code,
-                        periodType = periodType,
-                        rolloverEnabled = rollover
+            TextButton(
+                enabled = !isSaving,
+                onClick = {
+                    if (isSaving) return@TextButton
+                    val minor = MoneyMath.parseToMinorUnits(limitText, baseCurrency.decimals)
+                    if (minor == null || minor <= 0L) {
+                        limitError = errorInvalidAmount
+                        return@TextButton
+                    }
+                    isSaving = true
+                    val catName = expenseCategories.firstOrNull { it.id == selectedCategoryId }?.name
+                    val finalName = name.trim().ifEmpty { catName ?: defaultOverallName }
+                    onSave(
+                        (budget ?: BudgetEntity(name = finalName, limitMinor = minor)).copy(
+                            name = finalName,
+                            categoryId = selectedCategoryId,
+                            limitMinor = minor,
+                            currencyCode = baseCurrency.code,
+                            periodType = periodType,
+                            rolloverEnabled = rollover
+                        )
                     )
-                )
-            }) { Text(stringResource(R.string.save)) }
+                }
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }

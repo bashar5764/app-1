@@ -1,6 +1,9 @@
 package io.openmoney.app.data.repository
 
 import androidx.room.withTransaction
+import io.openmoney.app.core.money.CurrencyCatalog
+import io.openmoney.app.core.money.CurrencyInfo
+import io.openmoney.app.core.money.MoneyMath
 import io.openmoney.app.data.local.AccountEntity
 import io.openmoney.app.data.local.DebtDirection
 import io.openmoney.app.data.local.OpenMoneyDatabase
@@ -10,6 +13,10 @@ import io.openmoney.app.data.local.SplitItemEntity
 import io.openmoney.app.data.local.TransactionEntity
 import io.openmoney.app.data.local.TransactionTagCrossRef
 import io.openmoney.app.data.local.TransactionType
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.RoundingMode
+import java.util.Locale
 
 data class BalanceFixDetail(
     val accountId: Long,
@@ -22,6 +29,11 @@ data class BalanceAuditReport(
     val accountsChecked: Int,
     val accountsFixed: Int,
     val fixes: List<BalanceFixDetail>
+)
+
+data class AccountDeleteImpact(
+    val transactionCount: Int,
+    val recurringRuleCount: Int
 )
 
 /**
@@ -39,8 +51,22 @@ class LedgerRepository(
     private val txDao = db.transactionDao()
     private val personDao = db.personDao()
     private val currencyDao = db.currencyDao()
+    private val recurringDao = db.recurringRuleDao()
+
+    suspend fun hasTransactionsForAccount(accountId: Long): Boolean =
+        txDao.countForAccount(accountId) > 0
+
+    suspend fun getAccountDeleteImpact(accountId: Long): AccountDeleteImpact =
+        AccountDeleteImpact(
+            transactionCount = txDao.countForAccount(accountId),
+            recurringRuleCount = recurringDao.countForAccount(accountId)
+        )
+
+    suspend fun getPersonDeleteImpact(personId: Long): Int =
+        personDao.countEntriesForPerson(personId)
 
     suspend fun saveAccount(account: AccountEntity): Long {
+        require(account.initialBalanceMinor != Long.MIN_VALUE) { "Initial balance out of bounds" }
         return db.withTransaction {
             if (account.id == 0L) {
                 accountDao.insert(account.copy(currentBalanceMinor = account.initialBalanceMinor))
@@ -51,11 +77,12 @@ class LedgerRepository(
                 } else {
                     val hasHistory = txDao.countForAccount(account.id) > 0
                     val safeCurrency = if (hasHistory) existing.currencyCode else account.currencyCode
-                    val initialDelta = account.initialBalanceMinor - existing.initialBalanceMinor
+                    val initialDelta = MoneyMath.safeSub(account.initialBalanceMinor, existing.initialBalanceMinor)
+                    val newCurrent = MoneyMath.safeAdd(existing.currentBalanceMinor, initialDelta)
                     accountDao.update(
                         account.copy(
                             currencyCode = safeCurrency,
-                            currentBalanceMinor = existing.currentBalanceMinor + initialDelta
+                            currentBalanceMinor = newCurrent
                         )
                     )
                     account.id
@@ -75,9 +102,10 @@ class LedgerRepository(
         val receiptsToDelete = mutableListOf<String>()
         db.withTransaction {
             val existing = accountDao.getById(accountId) ?: return@withTransaction
+            recurringDao.deleteForAccount(accountId)
             val linkedTxs = txDao.getForAccount(accountId)
             for (tx in linkedTxs) {
-                applyTransactionEffect(tx, reverse = true)
+                applyTransactionEffect(tx, reverse = true, ignoreMissingCounterparty = true)
                 personDao.getEntryByTransactionId(tx.id)?.let { personDao.deleteEntry(it) }
                 tx.receiptPath?.let { receiptsToDelete += it }
                 txDao.delete(tx)
@@ -96,10 +124,14 @@ class LedgerRepository(
         targetBalanceMinor: Long,
         note: String = ""
     ): Long? {
-        return db.withTransaction {
+        val receiptsToDelete = mutableListOf<String>()
+        val result = db.withTransaction {
             val account = accountDao.getById(accountId) ?: return@withTransaction null
-            val delta = targetBalanceMinor - account.currentBalanceMinor
+            val delta = MoneyMath.safeSub(targetBalanceMinor, account.currentBalanceMinor)
             if (delta == 0L) return@withTransaction null
+            if (delta == Long.MIN_VALUE) {
+                throw ArithmeticException("Adjustment delta exceeds supported signed 64-bit range")
+            }
             saveTransactionInternal(
                 tx = TransactionEntity(
                     type = TransactionType.ADJUSTMENT,
@@ -109,9 +141,12 @@ class LedgerRepository(
                     note = note
                 ),
                 splitItems = emptyList(),
-                tagIds = emptyList()
+                tagIds = emptyList(),
+                receiptsToDelete = receiptsToDelete
             )
         }
+        receiptsToDelete.forEach { receiptStorage?.deleteReceipt(it) }
+        return result
     }
 
     suspend fun saveTransaction(
@@ -119,39 +154,127 @@ class LedgerRepository(
         splitItems: List<SplitItemEntity> = emptyList(),
         tagIds: List<Long> = emptyList()
     ): Long {
-        return db.withTransaction {
-            saveTransactionInternal(tx, splitItems, tagIds)
+        val receiptsToDelete = mutableListOf<String>()
+        val savedId = db.withTransaction {
+            saveTransactionInternal(tx, splitItems, tagIds, receiptsToDelete)
         }
+        receiptsToDelete.forEach { receiptStorage?.deleteReceipt(it) }
+        return savedId
     }
 
-    private suspend fun saveTransactionInternal(
+    internal suspend fun saveTransactionInternal(
         tx: TransactionEntity,
         splitItems: List<SplitItemEntity>,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        receiptsToDelete: MutableList<String> = mutableListOf()
     ): Long {
         val now = System.currentTimeMillis()
         val effectiveIsSplit = tx.type == TransactionType.EXPENSE || tx.type == TransactionType.INCOME
         val useSplit = effectiveIsSplit && tx.isSplit && splitItems.isNotEmpty()
         val finalAmount = if (useSplit) {
-            splitItems.sumOf { it.amountMinor }
+            for (item in splitItems) {
+                require(item.amountMinor > 0L) { "Split item amount must be positive" }
+            }
+            MoneyMath.safeSum(splitItems.map { it.amountMinor })
         } else {
             tx.amountMinor
         }
 
+        if (tx.type == TransactionType.ADJUSTMENT) {
+            require(finalAmount != 0L && finalAmount != Long.MIN_VALUE) {
+                "Adjustment amount must be non-zero and within bounds"
+            }
+        } else {
+            require(finalAmount > 0L) { "Transaction amount must be positive" }
+        }
+
+        val sourceAccount = accountDao.getById(tx.accountId)
+            ?: throw IllegalArgumentException("Source account ${tx.accountId} not found")
+        val sourceCurrency = sourceAccount.currencyCode.trim().uppercase(Locale.ROOT)
+
+        val normalizedToAccountId: Long?
+        val normalizedToAmountMinor: Long?
+        val normalizedToCurrency: String?
+        if (tx.type == TransactionType.TRANSFER) {
+            val destId = tx.toAccountId
+                ?: throw IllegalArgumentException("Transfer requires a destination account")
+            if (destId == tx.accountId) {
+                throw IllegalArgumentException("Source and destination accounts must be different")
+            }
+            val destAccount = accountDao.getById(destId)
+                ?: throw IllegalArgumentException("Destination account $destId not found")
+            val destCurrency = destAccount.currencyCode.trim().uppercase(Locale.ROOT)
+            val destAmount = if (sourceCurrency != destCurrency) {
+                tx.toAmountMinor
+                    ?: throw IllegalArgumentException("Cross-currency transfer requires explicit destination amount")
+            } else {
+                tx.toAmountMinor ?: finalAmount
+            }
+            require(destAmount > 0L) { "Transfer destination amount must be positive" }
+            normalizedToAccountId = destId
+            normalizedToAmountMinor = destAmount
+            normalizedToCurrency = destCurrency
+        } else {
+            normalizedToAccountId = null
+            normalizedToAmountMinor = null
+            normalizedToCurrency = null
+        }
+
         if (tx.id != 0L) {
             val oldTx = txDao.getById(tx.id)
-            if (oldTx != null) {
-                applyTransactionEffect(oldTx, reverse = true)
-                txDao.deleteSplitItemsForTransaction(oldTx.id)
-                txDao.deleteTagsForTransaction(oldTx.id)
-                if (oldTx.receiptPath != null && oldTx.receiptPath != tx.receiptPath) {
-                    receiptStorage?.deleteReceipt(oldTx.receiptPath)
+                ?: throw IllegalStateException("Transaction ${tx.id} does not exist")
+            val linkedEntry = personDao.getEntryByTransactionId(oldTx.id)
+            if (linkedEntry != null &&
+                (oldTx.type == TransactionType.DEBT_OUT || oldTx.type == TransactionType.DEBT_IN)
+            ) {
+                if (tx.type != oldTx.type) {
+                    throw IllegalArgumentException("Cannot change type of a debt-linked transaction")
                 }
+                val oldCurr = oldTx.currencyCode.trim().uppercase(Locale.ROOT)
+                if (sourceCurrency != oldCurr) {
+                    throw IllegalArgumentException(
+                        "Cannot move a debt-linked transaction to an account with a different currency ($oldCurr -> $sourceCurrency)"
+                    )
+                }
+                val entryCurr = linkedEntry.currencyCode.trim().uppercase(Locale.ROOT)
+                // Note: Room schema v1 has no original-basis columns, so repeated cross-currency
+                // edits scale relative to the previous stored tx/entry ratio.
+                val updatedEntryAmount = if (sourceCurrency == entryCurr) {
+                    finalAmount
+                } else if (finalAmount != oldTx.amountMinor && oldTx.amountMinor > 0L) {
+                    BigDecimal.valueOf(linkedEntry.amountMinor)
+                        .multiply(BigDecimal.valueOf(finalAmount))
+                        .divide(BigDecimal.valueOf(oldTx.amountMinor), 0, RoundingMode.HALF_UP)
+                        .longValueExact()
+                        .also { require(it > 0L) { "Scaled debt entry amount must be positive" } }
+                } else {
+                    linkedEntry.amountMinor
+                }
+                val updatedEntryCurr = if (sourceCurrency == entryCurr) sourceCurrency else linkedEntry.currencyCode
+                personDao.insertEntry(
+                    linkedEntry.copy(
+                        accountId = tx.accountId,
+                        amountMinor = updatedEntryAmount,
+                        currencyCode = updatedEntryCurr,
+                        timestamp = tx.timestamp,
+                        note = tx.note
+                    )
+                )
+            }
+            applyTransactionEffect(oldTx, reverse = true)
+            txDao.deleteSplitItemsForTransaction(oldTx.id)
+            txDao.deleteTagsForTransaction(oldTx.id)
+            if (oldTx.receiptPath != null && oldTx.receiptPath != tx.receiptPath) {
+                receiptsToDelete += oldTx.receiptPath
             }
         }
 
         val normalized = tx.copy(
+            toAccountId = normalizedToAccountId,
             amountMinor = finalAmount,
+            toAmountMinor = normalizedToAmountMinor,
+            currencyCode = sourceCurrency,
+            toCurrencyCode = normalizedToCurrency,
             isSplit = useSplit,
             categoryId = if (useSplit) null else tx.categoryId,
             subcategoryId = if (useSplit) null else tx.subcategoryId,
@@ -200,19 +323,22 @@ class LedgerRepository(
     }
 
     suspend fun deletePerson(person: PersonEntity) {
+        val receiptsToDelete = mutableListOf<String>()
         db.withTransaction {
-            val entries = personDao.getAllEntries().filter { it.personId == person.id }
+            val entries = personDao.getEntriesForPerson(person.id)
             for (entry in entries) {
                 entry.transactionId?.let { txId ->
                     val linked = txDao.getById(txId)
                     if (linked != null) {
                         applyTransactionEffect(linked, reverse = true)
+                        linked.receiptPath?.let { receiptsToDelete += it }
                         txDao.delete(linked)
                     }
                 }
             }
             personDao.deletePerson(person)
         }
+        receiptsToDelete.forEach { receiptStorage?.deleteReceipt(it) }
     }
 
     /**
@@ -236,36 +362,46 @@ class LedgerRepository(
         accountAmountMinor: Long? = null
     ): Long {
         require(amountMinor > 0L) { "Debt entry amount must be positive" }
-        return db.withTransaction {
+        val normalizedEntryCurrency = currencyCode.trim().uppercase(Locale.ROOT)
+        require(normalizedEntryCurrency.isNotEmpty()) { "Debt entry currency code must not be blank" }
+        if (moveMoney && accountId == null) {
+            throw IllegalArgumentException("Account is required when moveMoney is true")
+        }
+        if (accountAmountMinor != null) {
+            require(accountAmountMinor > 0L) { "Account amount must be positive" }
+        }
+        val receiptsToDelete = mutableListOf<String>()
+        val entryId = db.withTransaction {
             var linkedTxId: Long? = null
             var effectiveAccountId: Long? = null
             if (moveMoney && accountId != null) {
                 val account = accountDao.getById(accountId)
                     ?: throw IllegalArgumentException("Account $accountId not found")
-                val entryCurrCode = currencyCode.uppercase()
-                val accCurrCode = account.currencyCode.uppercase()
+                val entryCurrCode = normalizedEntryCurrency
+                val accCurrCode = account.currencyCode.trim().uppercase(Locale.ROOT)
                 val txAmountMinor = when {
                     entryCurrCode == accCurrCode -> amountMinor
-                    accountAmountMinor != null && accountAmountMinor > 0L -> accountAmountMinor
+                    accountAmountMinor != null -> accountAmountMinor
                     else -> {
                         val customInfos = currencyDao.getAllCustomCurrencies().map {
-                            io.openmoney.app.core.money.CurrencyInfo(it.code, it.name, it.symbol, it.decimals)
+                            CurrencyInfo(it.code, it.name, it.symbol, it.decimals)
                         }
                         val rates = currencyDao.getAllExchangeRates().mapNotNull { r ->
-                            runCatching {
-                                (r.fromCurrency.uppercase() to r.toCurrency.uppercase()) to java.math.BigDecimal(r.rateDecimal)
-                            }.getOrNull()
+                            MoneyMath.parseExchangeRate(r.rateDecimal)?.let {
+                                (r.fromCurrency.uppercase(Locale.ROOT) to r.toCurrency.uppercase(Locale.ROOT)) to it
+                            }
                         }.toMap()
-                        val rate = io.openmoney.app.core.money.MoneyMath.resolveRateOrNull(
+                        val rate = MoneyMath.resolveRateOrNull(
                             entryCurrCode,
                             accCurrCode,
                             rates
                         ) ?: throw IllegalArgumentException(
                             "Missing exchange rate from $entryCurrCode to $accCurrCode"
                         )
-                        val srcCurr = io.openmoney.app.core.money.CurrencyCatalog.find(entryCurrCode, customInfos)
-                        val dstCurr = io.openmoney.app.core.money.CurrencyCatalog.find(accCurrCode, customInfos)
-                        io.openmoney.app.core.money.MoneyMath.convert(amountMinor, srcCurr.decimals, dstCurr.decimals, rate)
+                        val srcCurr = CurrencyCatalog.find(entryCurrCode, customInfos)
+                        val dstCurr = CurrencyCatalog.find(accCurrCode, customInfos)
+                        MoneyMath.convertOrNull(amountMinor, srcCurr.decimals, dstCurr.decimals, rate)
+                            ?: throw ArithmeticException("Converted debt amount overflows 64-bit integer")
                     }
                 }
                 val txType = when (direction) {
@@ -291,7 +427,8 @@ class LedgerRepository(
                         personId = personId
                     ),
                     splitItems = emptyList(),
-                    tagIds = emptyList()
+                    tagIds = emptyList(),
+                    receiptsToDelete = receiptsToDelete
                 )
                 effectiveAccountId = accountId
             }
@@ -300,7 +437,7 @@ class LedgerRepository(
                     personId = personId,
                     direction = direction,
                     amountMinor = amountMinor,
-                    currencyCode = currencyCode.uppercase(),
+                    currencyCode = normalizedEntryCurrency,
                     timestamp = timestamp,
                     dueDateMillis = dueDateMillis,
                     note = note,
@@ -310,20 +447,25 @@ class LedgerRepository(
                 )
             )
         }
+        receiptsToDelete.forEach { receiptStorage?.deleteReceipt(it) }
+        return entryId
     }
 
     suspend fun deletePersonEntry(entryId: Long) {
+        var receiptToDelete: String? = null
         db.withTransaction {
             val entry = personDao.getEntryById(entryId) ?: return@withTransaction
             entry.transactionId?.let { txId ->
                 val linked = txDao.getById(txId)
                 if (linked != null) {
                     applyTransactionEffect(linked, reverse = true)
+                    receiptToDelete = linked.receiptPath
                     txDao.delete(linked)
                 }
             }
             personDao.deleteEntry(entry)
         }
+        receiptStorage?.deleteReceipt(receiptToDelete)
     }
 
     /**
@@ -332,88 +474,107 @@ class LedgerRepository(
      */
     suspend fun recalculateBalances(): BalanceAuditReport {
         return db.withTransaction {
-            val accounts = accountDao.getAllAccounts()
-            val allTxs = txDao.getAllTransactions()
-            val computed = accounts.associate { it.id to it.initialBalanceMinor }.toMutableMap()
-
-            for (tx in allTxs) {
-                when (tx.type) {
-                    TransactionType.INCOME -> {
-                        computed[tx.accountId] = (computed[tx.accountId] ?: 0L) + tx.amountMinor
-                    }
-                    TransactionType.EXPENSE -> {
-                        computed[tx.accountId] = (computed[tx.accountId] ?: 0L) - tx.amountMinor
-                    }
-                    TransactionType.TRANSFER -> {
-                        computed[tx.accountId] = (computed[tx.accountId] ?: 0L) - tx.amountMinor
-                        val destId = tx.toAccountId
-                        if (destId != null) {
-                            val destAmount = tx.toAmountMinor ?: tx.amountMinor
-                            computed[destId] = (computed[destId] ?: 0L) + destAmount
-                        }
-                    }
-                    TransactionType.ADJUSTMENT -> {
-                        computed[tx.accountId] = (computed[tx.accountId] ?: 0L) + tx.amountMinor
-                    }
-                    TransactionType.DEBT_OUT -> {
-                        computed[tx.accountId] = (computed[tx.accountId] ?: 0L) - tx.amountMinor
-                    }
-                    TransactionType.DEBT_IN -> {
-                        computed[tx.accountId] = (computed[tx.accountId] ?: 0L) + tx.amountMinor
-                    }
-                }
-            }
-
-            val fixes = mutableListOf<BalanceFixDetail>()
-            for (acc in accounts) {
-                val expected = computed[acc.id] ?: acc.initialBalanceMinor
-                if (acc.currentBalanceMinor != expected) {
-                    accountDao.setBalance(acc.id, expected)
-                    fixes.add(
-                        BalanceFixDetail(
-                            accountId = acc.id,
-                            accountName = acc.name,
-                            previousMinor = acc.currentBalanceMinor,
-                            correctedMinor = expected
-                        )
-                    )
-                }
-            }
-
-            BalanceAuditReport(
-                accountsChecked = accounts.size,
-                accountsFixed = fixes.size,
-                fixes = fixes
-            )
+            recalculateBalancesInternal()
         }
     }
 
-    private suspend fun applyTransactionEffect(tx: TransactionEntity, reverse: Boolean) {
-        val sign = if (reverse) -1L else 1L
+    internal suspend fun recalculateBalancesInternal(): BalanceAuditReport {
+        val accounts = accountDao.getAllAccounts()
+        val allTxs = txDao.getAllTransactions()
+        val computed = accounts.associate { it.id to BigInteger.valueOf(it.initialBalanceMinor) }.toMutableMap()
+
+        fun add(accountId: Long, delta: Long) {
+            val current = computed[accountId] ?: return
+            computed[accountId] = current.add(BigInteger.valueOf(delta))
+        }
+
+        fun sub(accountId: Long, delta: Long) {
+            val current = computed[accountId] ?: return
+            computed[accountId] = current.subtract(BigInteger.valueOf(delta))
+        }
+
+        for (tx in allTxs) {
+            when (tx.type) {
+                TransactionType.INCOME -> add(tx.accountId, tx.amountMinor)
+                TransactionType.EXPENSE -> sub(tx.accountId, tx.amountMinor)
+                TransactionType.TRANSFER -> {
+                    sub(tx.accountId, tx.amountMinor)
+                    val destId = tx.toAccountId
+                    if (destId != null) {
+                        val destAmount = tx.toAmountMinor ?: tx.amountMinor
+                        add(destId, destAmount)
+                    }
+                }
+                TransactionType.ADJUSTMENT -> add(tx.accountId, tx.amountMinor)
+                TransactionType.DEBT_OUT -> sub(tx.accountId, tx.amountMinor)
+                TransactionType.DEBT_IN -> add(tx.accountId, tx.amountMinor)
+            }
+        }
+
+        val fixes = mutableListOf<BalanceFixDetail>()
+        for (acc in accounts) {
+            val expectedBig = computed[acc.id] ?: BigInteger.valueOf(acc.initialBalanceMinor)
+            val minLong = BigInteger.valueOf(Long.MIN_VALUE)
+            val maxLong = BigInteger.valueOf(Long.MAX_VALUE)
+            if (expectedBig < minLong || expectedBig > maxLong) {
+                throw ArithmeticException("Account balance overflow for account ${acc.id}")
+            }
+            val expected = expectedBig.toLong()
+            if (acc.currentBalanceMinor != expected) {
+                accountDao.setBalance(acc.id, expected)
+                fixes.add(
+                    BalanceFixDetail(
+                        accountId = acc.id,
+                        accountName = acc.name,
+                        previousMinor = acc.currentBalanceMinor,
+                        correctedMinor = expected
+                    )
+                )
+            }
+        }
+
+        return BalanceAuditReport(
+            accountsChecked = accounts.size,
+            accountsFixed = fixes.size,
+            fixes = fixes
+        )
+    }
+
+    private suspend fun applyDelta(accountId: Long, delta: Long, ignoreMissing: Boolean = false) {
+        val acc = accountDao.getById(accountId)
+        if (acc == null) {
+            if (ignoreMissing) return
+            throw IllegalStateException("Account $accountId not found")
+        }
+        val updated = MoneyMath.safeAdd(acc.currentBalanceMinor, delta)
+        accountDao.setBalance(accountId, updated)
+    }
+
+    private suspend fun applyTransactionEffect(
+        tx: TransactionEntity,
+        reverse: Boolean,
+        ignoreMissingCounterparty: Boolean = false
+    ) {
+        val negateAmount = { amount: Long ->
+            if (reverse) MoneyMath.safeNegate(amount) else amount
+        }
+        val invertExpense = { amount: Long ->
+            if (reverse) amount else MoneyMath.safeNegate(amount)
+        }
         when (tx.type) {
-            TransactionType.INCOME -> {
-                accountDao.adjustBalance(tx.accountId, sign * tx.amountMinor)
-            }
-            TransactionType.EXPENSE -> {
-                accountDao.adjustBalance(tx.accountId, -sign * tx.amountMinor)
-            }
+            TransactionType.INCOME -> applyDelta(tx.accountId, negateAmount(tx.amountMinor), ignoreMissing = ignoreMissingCounterparty)
+            TransactionType.EXPENSE -> applyDelta(tx.accountId, invertExpense(tx.amountMinor), ignoreMissing = ignoreMissingCounterparty)
             TransactionType.TRANSFER -> {
-                accountDao.adjustBalance(tx.accountId, -sign * tx.amountMinor)
+                applyDelta(tx.accountId, invertExpense(tx.amountMinor), ignoreMissing = ignoreMissingCounterparty)
                 val destId = tx.toAccountId
                 if (destId != null) {
                     val destAmount = tx.toAmountMinor ?: tx.amountMinor
-                    accountDao.adjustBalance(destId, sign * destAmount)
+                    applyDelta(destId, negateAmount(destAmount), ignoreMissing = ignoreMissingCounterparty)
                 }
             }
-            TransactionType.ADJUSTMENT -> {
-                accountDao.adjustBalance(tx.accountId, sign * tx.amountMinor)
-            }
-            TransactionType.DEBT_OUT -> {
-                accountDao.adjustBalance(tx.accountId, -sign * tx.amountMinor)
-            }
-            TransactionType.DEBT_IN -> {
-                accountDao.adjustBalance(tx.accountId, sign * tx.amountMinor)
-            }
+            TransactionType.ADJUSTMENT -> applyDelta(tx.accountId, negateAmount(tx.amountMinor), ignoreMissing = ignoreMissingCounterparty)
+            TransactionType.DEBT_OUT -> applyDelta(tx.accountId, invertExpense(tx.amountMinor), ignoreMissing = ignoreMissingCounterparty)
+            TransactionType.DEBT_IN -> applyDelta(tx.accountId, negateAmount(tx.amountMinor), ignoreMissing = ignoreMissingCounterparty)
         }
     }
 }

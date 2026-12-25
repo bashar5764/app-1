@@ -45,8 +45,10 @@ data class DatePeriod(
             PeriodType.MONTH -> {
                 if (startDate.dayOfMonth == 1 && endDate == startDate.withDayOfMonth(startDate.lengthOfMonth())) {
                     startDate.format(monthYearFmt)
+                } else if (startDate.year == endDate.year) {
+                    "${startDate.format(shortDayFmt)} – ${endDate.format(dayFmt)}"
                 } else {
-                    "${startDate.format(shortDayFmt)} – ${endDate.format(shortDayFmt)}"
+                    "${startDate.format(dayFmt)} – ${endDate.format(dayFmt)}"
                 }
             }
             PeriodType.YEAR -> startDate.year.toString()
@@ -57,6 +59,8 @@ data class DatePeriod(
 
 object PeriodCalculator {
     private val biweekEpoch = LocalDate.of(1970, 1, 5) // Monday
+    private val allTimeStart = LocalDate.of(1900, 1, 1)
+    private val allTimeEnd = LocalDate.of(2999, 12, 31)
 
     fun currentPeriod(
         type: PeriodType,
@@ -93,7 +97,7 @@ object PeriodCalculator {
                 DatePeriod(type, start, end)
             }
             PeriodType.ALL -> {
-                DatePeriod(type, LocalDate.of(1970, 1, 1), LocalDate.of(2100, 12, 31))
+                DatePeriod(type, allTimeStart, allTimeEnd)
             }
             PeriodType.CUSTOM -> {
                 DatePeriod(type, anchor.withDayOfMonth(1), anchor)
@@ -105,34 +109,47 @@ object PeriodCalculator {
         if (delta == 0L || period.type == PeriodType.ALL) return period
         return when (period.type) {
             PeriodType.DAY -> {
-                val d = period.startDate.plusDays(delta)
+                val safeDelta = delta.coerceIn(-MAX_SHIFT_DAYS, MAX_SHIFT_DAYS)
+                val d = period.startDate.plusDays(safeDelta)
                 DatePeriod(PeriodType.DAY, d, d)
             }
             PeriodType.WEEK -> {
-                val s = period.startDate.plusWeeks(delta)
+                val safeDelta = delta.coerceIn(-MAX_SHIFT_WEEKS, MAX_SHIFT_WEEKS)
+                val s = period.startDate.plusWeeks(safeDelta)
                 DatePeriod(PeriodType.WEEK, s, s.plusDays(6))
             }
             PeriodType.BIWEEK -> {
-                val s = period.startDate.plusWeeks(delta * 2)
+                val safeDelta = delta.coerceIn(-MAX_SHIFT_BIWEEKS, MAX_SHIFT_BIWEEKS)
+                val s = period.startDate.plusWeeks(Math.multiplyExact(safeDelta, 2L))
                 DatePeriod(PeriodType.BIWEEK, s, s.plusDays(13))
             }
             PeriodType.MONTH -> {
+                val safeDelta = delta.coerceIn(-MAX_SHIFT_MONTHS, MAX_SHIFT_MONTHS)
                 val safe = monthStartDay.coerceIn(1, 28)
-                val s = period.startDate.plusMonths(delta).withDayOfMonth(safe)
+                val s = period.startDate.plusMonths(safeDelta).withDayOfMonth(safe)
                 DatePeriod(PeriodType.MONTH, s, s.plusMonths(1).minusDays(1))
             }
             PeriodType.YEAR -> {
-                val y = period.startDate.year + delta.toInt()
-                DatePeriod(PeriodType.YEAR, LocalDate.of(y, 1, 1), LocalDate.of(y, 12, 31))
+                val safeDelta = delta.coerceIn(-MAX_SHIFT_YEARS, MAX_SHIFT_YEARS)
+                val s = period.startDate.plusYears(safeDelta).withMonth(1).withDayOfMonth(1)
+                DatePeriod(PeriodType.YEAR, s, s.withMonth(12).withDayOfMonth(31))
             }
             PeriodType.CUSTOM -> {
-                val span = period.totalDays()
-                val s = period.startDate.plusDays(span * delta)
+                val span = period.totalDays().coerceAtLeast(1L)
+                val maxSteps = (MAX_SHIFT_DAYS / span).coerceAtLeast(1L)
+                val safeDelta = delta.coerceIn(-maxSteps, maxSteps)
+                val s = period.startDate.plusDays(Math.multiplyExact(span, safeDelta))
                 DatePeriod(PeriodType.CUSTOM, s, s.plusDays(span - 1))
             }
             PeriodType.ALL -> period
         }
     }
+
+    private const val MAX_SHIFT_YEARS = 10_000L
+    private const val MAX_SHIFT_MONTHS = 120_000L
+    private const val MAX_SHIFT_BIWEEKS = 260_000L
+    private const val MAX_SHIFT_WEEKS = 520_000L
+    private const val MAX_SHIFT_DAYS = 3_650_000L
 
     /**
      * Minus-inspired Safe-to-Spend daily allowance:
@@ -144,11 +161,14 @@ object PeriodCalculator {
         period: DatePeriod,
         today: LocalDate = LocalDate.now()
     ): Long {
-        val remaining = limitMinor - spentMinor
-        if (remaining <= 0L) return 0L
+        val remaining = java.math.BigInteger.valueOf(limitMinor)
+            .subtract(java.math.BigInteger.valueOf(spentMinor))
+        if (remaining <= java.math.BigInteger.ZERO) return 0L
         val daysLeft = period.remainingDaysInclusive(today)
         if (daysLeft <= 0L) return 0L
-        return remaining / daysLeft
+        return remaining.divide(java.math.BigInteger.valueOf(daysLeft))
+            .coerceAtMost(java.math.BigInteger.valueOf(Long.MAX_VALUE))
+            .toLong()
     }
 
     fun epochMillisToLocalDate(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =

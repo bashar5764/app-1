@@ -86,8 +86,8 @@ fun IncomeExpenseBarChart(
 
             buckets.forEachIndexed { idx, bucket ->
                 val centerX = idx * groupWidth + groupWidth / 2f
-                val incHeight = (bucket.incomeBaseMinor.toFloat() / maxVal.toFloat()) * h
-                val expHeight = (bucket.expenseBaseMinor.toFloat() / maxVal.toFloat()) * h
+                val incHeight = ((bucket.incomeBaseMinor.coerceAtLeast(0L).toDouble() / maxVal.toDouble()) * h).toFloat()
+                val expHeight = ((bucket.expenseBaseMinor.coerceAtLeast(0L).toDouble() / maxVal.toDouble()) * h).toFloat()
 
                 if (incHeight > 0f) {
                     drawRoundRect(
@@ -133,10 +133,10 @@ fun NetFlowLineChart(
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     if (points.isEmpty()) return
 
-    val minVal = points.minOf { it.second }
-    val maxVal = points.maxOf { it.second }
+    val minVal = java.math.BigInteger.valueOf(points.minOf { it.second })
+    val maxVal = java.math.BigInteger.valueOf(points.maxOf { it.second })
     val isFlat = maxVal == minVal
-    val range = (maxVal - minVal).coerceAtLeast(1L)
+    val range = maxVal.subtract(minVal).max(java.math.BigInteger.ONE).toBigDecimal()
     val a11yDesc = "${stringResource(R.string.net_worth_trend)}: ${points.joinToString(", ") { it.first }}"
 
     Column(
@@ -155,7 +155,15 @@ fun NetFlowLineChart(
             drawLine(gridColor, Offset(0f, h / 2f), Offset(w, h / 2f), strokeWidth = 1.dp.toPx())
             val coords = points.mapIndexed { idx, (_, value) ->
                 val x = if (points.size > 1) idx * (w / (points.size - 1)) else w / 2f
-                val y = if (isFlat) h / 2f else h - ((value - minVal).toFloat() / range.toFloat()) * h
+                val ratio = if (isFlat) {
+                    0.5
+                } else {
+                    java.math.BigInteger.valueOf(value).subtract(minVal)
+                        .toBigDecimal()
+                        .divide(range, 8, java.math.RoundingMode.HALF_UP)
+                        .toDouble()
+                }
+                val y = if (isFlat) h / 2f else (h - ratio * h).toFloat()
                 Offset(x, y)
             }
             if (coords.size > 1) {

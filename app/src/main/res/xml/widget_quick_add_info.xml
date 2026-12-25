@@ -3,8 +3,6 @@
     android:description="@string/widget_quick_add_desc"
     android:minWidth="180dp"
     android:minHeight="56dp"
-    android:targetCellWidth="3"
-    android:targetCellHeight="1"
     android:resizeMode="horizontal"
     android:updatePeriodMillis="3600000"
     android:widgetCategory="home_screen" />

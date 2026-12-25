@@ -22,7 +22,6 @@
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
-    <string name="edit">Edit</string>
     <string name="add">Add</string>
     <string name="done">Done</string>
     <string name="close">Close</string>
@@ -31,7 +30,6 @@
     <string name="next">Next</string>
     <string name="back">Back</string>
     <string name="search">Search</string>
-    <string name="filter">Filter</string>
     <string name="clear">Clear</string>
     <string name="settings">Settings</string>
     <string name="all">All</string>
@@ -45,6 +43,9 @@
     <string name="name">Name</string>
     <string name="today">Today</string>
     <string name="yesterday">Yesterday</string>
+    <string name="decrease">Decrease</string>
+    <string name="increase">Increase</string>
+    <string name="action_failed">Action failed: %1$s</string>
 
     <!-- Transaction Types -->
     <string name="expense">Expense</string>
@@ -58,11 +59,10 @@
     <string name="receipt_photo">Receipt Photo</string>
     <string name="attach_receipt">Attach Receipt</string>
     <string name="remove_receipt">Remove Receipt</string>
-    <string name="tags">Tags</string>
     <string name="add_tag">Add Tag</string>
     <string name="subcategory">Subcategory</string>
-    <string name="exchange_rate">Exchange Rate</string>
     <string name="destination_amount">Destination Amount</string>
+    <string name="uncategorized">Uncategorized</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Welcome to OpenMoney</string>
@@ -77,11 +77,14 @@
     <string name="onboarding_import_1money_desc">Migrate your existing accounts, categories, and transactions directly from a 1Money CSV export.</string>
 
     <!-- Accounts & Debts -->
-    <string name="total_balance">Total Balance</string>
     <string name="net_worth">Net Worth</string>
     <string name="regular_accounts">Accounts</string>
     <string name="savings_goals">Savings Goals</string>
     <string name="credit_cards">Credit Cards</string>
+    <string name="archived_accounts">Archived Accounts</string>
+    <string name="show_archived">Show Archived</string>
+    <string name="hide_archived">Hide Archived</string>
+    <string name="unarchive_account">Unarchive Account</string>
     <string name="debts_and_people">Debts &amp; People</string>
     <string name="add_account">Add Account</string>
     <string name="edit_account">Edit Account</string>
@@ -94,20 +97,25 @@
     <string name="target_goal">Savings Target</string>
     <string name="credit_limit">Credit Limit</string>
     <string name="due_day_of_month">Due Day of Month (1–31)</string>
+    <string name="due_day_badge">Due day %1$d</string>
+    <string name="excluded_badge">Excluded</string>
     <string name="exclude_from_total">Exclude from Total Balance</string>
     <string name="archive_account">Archive Account</string>
     <string name="they_owe_me">Owed to Me</string>
     <string name="i_owe">I Owe</string>
     <string name="settled">Settled</string>
     <string name="add_person">Add Person</string>
-    <string name="record_debt_entry">Record Loan / Repayment</string>
     <string name="move_account_money">Move real money through an account</string>
     <string name="note_only_iou">Note only (do not change account balance)</string>
-    <string name="per_currency_breakdown">By Currency</string>
     <string name="from_account">From Account</string>
     <string name="to_account">To Account</string>
-    <string name="select_account">Select Account</string>
-    <string name="repayment">Repayment</string>
+    <string name="toggle_privacy_hint">Tap to toggle privacy mode</string>
+    <string name="privacy_hidden">Hidden</string>
+    <string name="privacy_visible">Visible</string>
+    <plurals name="entries_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
 
     <!-- Categories -->
     <string name="expenses_mode">Expenses</string>
@@ -116,14 +124,12 @@
     <string name="edit_category">Edit Category</string>
     <string name="add_subcategory">Add Subcategory</string>
     <string name="tap_category_hint">Tap any category to log in 1 tap</string>
-    <string name="manage_categories">Manage Categories</string>
 
     <!-- Transactions & Calendar -->
     <string name="list_view">List</string>
     <string name="calendar_view">Calendar</string>
     <string name="search_transactions">Search notes, categories, tags…</string>
     <string name="no_transactions">No transactions in this period</string>
-    <string name="upcoming_scheduled">Upcoming Scheduled</string>
     <string name="confirm_now">Record Now</string>
 
     <!-- Periods -->
@@ -133,23 +139,28 @@
     <string name="period_month">Month</string>
     <string name="period_year">Year</string>
     <string name="period_all">All Time</string>
-    <string name="period_custom">Custom</string>
 
     <!-- Budget -->
     <string name="overall_budget">Overall Budget</string>
     <string name="category_budgets">Category Budgets</string>
     <string name="add_budget">Add Budget</string>
     <string name="edit_budget">Edit Budget</string>
+    <string name="budget_name_label">Budget Name</string>
     <string name="budget_limit">Budget Limit</string>
     <string name="spent">Spent</string>
     <string name="remaining">Remaining</string>
     <string name="over_budget">Over Budget</string>
     <string name="safe_to_spend_today">Safe to Spend Today</string>
-    <string name="days_left_fmt">%1$d days left</string>
+    <plurals name="days_left_fmt">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
     <string name="rollover_enabled">Rollover unused/overspent amount</string>
     <string name="budget_period_type">Budget Cycle</string>
     <string name="budget_warning_near">Nearing budget limit</string>
     <string name="budget_warning_over">Budget exceeded</string>
+    <string name="budget_empty_hint" formatted="false">Create an overall budget to unlock your daily Safe-to-Spend allowance, or add per-category limits with rollover and 80%/100% alerts.</string>
+    <string name="overall_budget_overwrite_hint">Saving replaces the existing active overall budget.</string>
 
     <!-- Overview -->
     <string name="cashflow">Cash Flow</string>
@@ -158,9 +169,15 @@
     <string name="income_by_category">Income by Category</string>
     <string name="income_vs_expense">Income vs. Expense Trend</string>
     <string name="net_worth_trend">Net Worth Trend</string>
-    <string name="account_breakdown">Account Breakdown</string>
     <string name="export_pdf_report">Export PDF Report</string>
+    <string name="share_pdf_title">Share PDF Report</string>
     <string name="subcategory_breakdown">Subcategory Breakdown</string>
+    <string name="pdf_title">OpenMoney — Financial Report</string>
+    <string name="pdf_period">Period</string>
+    <string name="pdf_generated">Generated</string>
+    <string name="pdf_summary">Summary</string>
+    <string name="pdf_split_label">Split</string>
+    <string name="pdf_truncated_fmt">… report truncated (limit: %1$d)</string>
 
     <!-- Recurring -->
     <string name="recurring_transactions">Recurring &amp; Scheduled</string>
@@ -173,8 +190,13 @@
     <string name="freq_yearly">Yearly</string>
     <string name="auto_post">Auto-post when due</string>
     <string name="remind_to_confirm">Remind me to confirm</string>
-    <string name="next_due">Next Due</string>
     <string name="pending_confirmations">Pending Confirmations</string>
+    <string name="mode_auto">Auto</string>
+    <string name="mode_remind">Remind</string>
+    <plurals name="rules_count">
+        <item quantity="one">%1$d rule</item>
+        <item quantity="other">%1$d rules</item>
+    </plurals>
 
     <!-- Settings, Security & Backup -->
     <string name="section_appearance">Appearance &amp; Language</string>
@@ -194,16 +216,24 @@
     <string name="exchange_rates">Manual Exchange Rates</string>
     <string name="custom_currencies">Custom Currencies</string>
     <string name="month_start_day">Budget Month Start Day (Payday)</string>
+    <plurals name="decimals_count">
+        <item quantity="one">%1$d decimal</item>
+        <item quantity="other">%1$d decimals</item>
+    </plurals>
 
     <string name="section_security">Security &amp; Privacy</string>
     <string name="app_lock_pin">PIN App Lock</string>
     <string name="set_pin">Set / Change PIN</string>
     <string name="remove_pin">Remove PIN</string>
+    <string name="current_pin">Current PIN</string>
+    <string name="new_pin">New PIN (4–6 digits)</string>
     <string name="biometric_unlock">Biometric / Fingerprint Unlock</string>
+    <string name="biometric_unavailable">Biometric authentication is unavailable on this device</string>
     <string name="privacy_mode">Privacy Mode (Hide Amounts)</string>
     <string name="screen_security">Block Screenshots &amp; Recents Preview</string>
     <string name="enter_pin">Enter PIN</string>
     <string name="wrong_pin">Incorrect PIN</string>
+    <string name="pin_lockout_fmt">Too many attempts. Try again in %1$ds</string>
     <string name="unlock_with_biometrics">Unlock with Biometrics</string>
 
     <string name="section_data">Backup, Migration &amp; Integrity</string>
@@ -216,7 +246,10 @@
     <string name="import_csv">Import OpenMoney CSV</string>
     <string name="import_1money_csv">Import 1Money CSV</string>
     <string name="auto_backup_folder">Auto-Backup Folder</string>
+    <string name="auto_backup_active_fmt">Active (keep %1$d)</string>
+    <string name="auto_backup_not_set">Not set</string>
     <string name="auto_backup_retention">Keep Last N Auto-Backups</string>
+    <string name="auto_backup_keep_fmt">Keep %1$d</string>
     <string name="recalculate_balances">Verify &amp; Repair Balances</string>
     <string name="recalculate_balances_desc">Recomputes every account balance strictly from the ledger.</string>
     <string name="backup_password">Backup Password</string>
@@ -225,6 +258,88 @@
     <string name="about_foss">100% Free &amp; Open Source (GPL-3.0) • Zero Internet Permission</string>
     <string name="notif_channel_alerts">Finance Alerts &amp; Reminders</string>
     <string name="notif_channel_alerts_desc">Recurring payment reminders, credit card due dates, and budget warnings.</string>
+
+    <!-- Destructive Confirmation Dialogs -->
+    <string name="confirm_restore_title">Restore Backup?</string>
+    <string name="confirm_restore_message">This will permanently replace all current accounts, categories, transactions, budgets, debts, and rules with the backup file.</string>
+    <string name="confirm_delete_account_title">Delete Account?</string>
+    <string name="confirm_delete_account_message">Deleting "%1$s" will also remove %2$s and %3$s, and reverse linked transfers.</string>
+    <string name="confirm_delete_category_title">Delete Category?</string>
+    <string name="confirm_delete_category_message">Deleting "%1$s" removes %2$s and %3$s, and clears references on %4$s and %5$s.</string>
+    <string name="confirm_delete_person_title">Delete Person?</string>
+    <string name="confirm_delete_person_message">Deleting "%1$s" removes %2$s and reverses linked account movements.</string>
+    <string name="confirm_delete_generic_title">Delete Item?</string>
+    <string name="confirm_delete_generic_message">Delete "%1$s"? This action cannot be undone.</string>
+    <string name="confirm_remove_pin_title">Remove PIN Lock?</string>
+    <string name="confirm_remove_pin_message">OpenMoney will open without requiring a PIN or biometric unlock.</string>
+
+    <!-- Count Plurals -->
+    <plurals name="accounts_count">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">%1$d accounts</item>
+    </plurals>
+    <plurals name="transactions_count">
+        <item quantity="one">%1$d transaction</item>
+        <item quantity="other">%1$d transactions</item>
+    </plurals>
+    <plurals name="categories_count">
+        <item quantity="one">%1$d category</item>
+        <item quantity="other">%1$d categories</item>
+    </plurals>
+    <plurals name="subcategories_count">
+        <item quantity="one">%1$d subcategory</item>
+        <item quantity="other">%1$d subcategories</item>
+    </plurals>
+    <plurals name="budgets_count">
+        <item quantity="one">%1$d budget</item>
+        <item quantity="other">%1$d budgets</item>
+    </plurals>
+    <plurals name="rows_count">
+        <item quantity="one">%1$d row</item>
+        <item quantity="other">%1$d rows</item>
+    </plurals>
+    <plurals name="duplicates_count">
+        <item quantity="one">%1$d duplicate</item>
+        <item quantity="other">%1$d duplicates</item>
+    </plurals>
+    <plurals name="skipped_count">
+        <item quantity="one">%1$d skipped</item>
+        <item quantity="other">%1$d skipped</item>
+    </plurals>
+
+    <!-- Snackbars & Status Feedback -->
+    <string name="msg_pin_updated">PIN lock updated</string>
+    <string name="msg_pin_removed">PIN lock removed</string>
+    <string name="msg_json_saved">JSON backup saved</string>
+    <string name="msg_save_failed">Could not save file</string>
+    <string name="msg_json_restored">Restored %1$s and %2$s</string>
+    <string name="msg_encrypted_saved">AES-256 encrypted backup saved</string>
+    <plurals name="msg_encrypted_restored">
+        <item quantity="one">Encrypted backup restored: %1$d transaction</item>
+        <item quantity="other">Encrypted backup restored: %1$d transactions</item>
+    </plurals>
+    <string name="msg_sqlite_saved">SQLite database exported</string>
+    <string name="msg_csv_exported">CSV exported</string>
+    <string name="msg_csv_imported">Imported %1$s (%2$s, %3$s)</string>
+    <string name="msg_1money_imported">1Money import: %1$s, %2$s, %3$s</string>
+    <plurals name="msg_balances_exact">
+        <item quantity="one">Verified %1$d account — all balances exact</item>
+        <item quantity="other">Verified %1$d accounts — all balances exact</item>
+    </plurals>
+    <string name="msg_balances_repaired">Repaired %1$d of %2$s</string>
+    <string name="msg_no_share_app">No app available to open or share PDF</string>
+    <string name="msg_auto_backup_perm_failed">Could not retain folder permission</string>
+    <string name="msg_debt_entry_failed">Could not record debt entry: %1$s</string>
+    <string name="msg_receipt_save_failed">Could not save receipt image</string>
+    <string name="msg_backup_invalid_format">Invalid backup file format</string>
+    <string name="msg_backup_unsupported_version">Unsupported backup version</string>
+    <string name="msg_backup_corrupted">Backup data is corrupted or inconsistent</string>
+    <string name="msg_backup_wrong_password">Wrong password or corrupted encrypted backup</string>
+    <string name="msg_backup_too_large">Backup file exceeds maximum supported size</string>
+    <string name="msg_csv_empty">CSV file is empty</string>
+    <string name="msg_csv_invalid_header">Invalid or unrecognized CSV header row</string>
+    <string name="msg_csv_unclosed_quote">Malformed CSV quotes</string>
+    <string name="msg_csv_no_rows_imported">No transactions could be imported from this CSV</string>
 
     <!-- Accessibility, validation & UI polish -->
     <string name="backspace">Backspace</string>
@@ -240,8 +355,31 @@
     <string name="error_invalid_amount">Enter a valid amount greater than zero</string>
     <string name="error_divide_by_zero">Cannot divide by zero</string>
     <string name="error_amount_overflow">Amount is too large</string>
+    <string name="error_required_field">This field is required</string>
+    <string name="error_invalid_rate">Enter a positive rate between two different currencies</string>
+    <string name="error_invalid_pin">Enter 4 to 6 ASCII digits (0–9)</string>
+    <string name="error_wrong_current_pin">Current PIN is incorrect</string>
+    <string name="error_empty_password">Password cannot be empty</string>
+    <string name="error_invalid_number">Enter a valid number</string>
+    <string name="error_invalid_due_day">Enter a day from 1 to 31</string>
+    <string name="error_no_categories">No categories available for this transaction type</string>
+    <string name="error_expression_incomplete">Finish or clear the expression</string>
+    <string name="error_debt_account_locked">Linked debt account must keep the same currency</string>
     <string name="missing_rate_warning">Set exchange rate in Settings for: %1$s</string>
     <string name="edit_categories">Edit</string>
     <string name="category">Category</string>
     <string name="currency_locked_hint">Currency cannot be changed after transactions exist</string>
+
+    <!-- Widgets & Worker Notifications -->
+    <string name="widget_action_expense">- Expense</string>
+    <string name="widget_action_income">+ Income</string>
+    <string name="widget_action_transfer">⇄ Move</string>
+    <string name="notif_recurring_due_text">Scheduled %1$s (%2$s) is due. Tap to confirm.</string>
+    <string name="notif_card_due_today_title">%1$s bill due today</string>
+    <string name="notif_card_due_tomorrow_title">%1$s bill due tomorrow</string>
+    <plurals name="notif_card_due_in_days_title">
+        <item quantity="one">%1$s bill due in %2$d day</item>
+        <item quantity="other">%1$s bill due in %2$d days</item>
+    </plurals>
+    <string name="notif_card_due_text">Current balance owed: %1$s</string>
 </resources>

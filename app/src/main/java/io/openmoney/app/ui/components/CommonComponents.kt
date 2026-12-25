@@ -47,8 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,7 @@ fun PeriodSelectorBar(
     modifier: Modifier = Modifier
 ) {
     var showTypeMenu by rememberSaveable { mutableStateOf(false) }
+    val locale = LocalConfiguration.current.locales[0]
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -92,20 +98,22 @@ fun PeriodSelectorBar(
 
             Row(
                 modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button) { showTypeMenu = true }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = if (period.type == PeriodType.ALL) stringResource(R.string.period_all) else period.formatLabel(),
+                    text = if (period.type == PeriodType.ALL) stringResource(R.string.period_all) else period.formatLabel(locale),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
@@ -171,31 +179,43 @@ fun ColorPickerGrid(
     selectedColorHex: Long,
     onSelect: (Long) -> Unit
 ) {
+    val colorLabel = stringResource(R.string.color)
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        IconsCatalog.paletteColors.forEach { hex ->
-            val selected = hex == selectedColorHex
+        IconsCatalog.paletteColors.forEachIndexed { idx, hex ->
+            val selectedItem = hex == selectedColorHex
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(48.dp)
+                    .semantics {
+                        this.selected = selectedItem
+                        contentDescription = "$colorLabel ${idx + 1}"
+                    }
                     .clip(CircleShape)
-                    .background(Color(hex))
-                    .then(
-                        if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                        else Modifier
-                    )
-                    .clickable { onSelect(hex) },
+                    .clickable(role = Role.RadioButton) { onSelect(hex) },
                 contentAlignment = Alignment.Center
             ) {
-                if (selected) {
-                    Icon(
-                        Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(hex))
+                        .then(
+                            if (selectedItem) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                            else Modifier
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selectedItem) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -210,31 +230,44 @@ fun IconPickerGrid(
     onSelect: (String) -> Unit
 ) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         IconsCatalog.allIcons.forEach { (key, vector) ->
-            val selected = key == selectedIconKey
+            val selectedItem = key == selectedIconKey
+            val readableLabel = key.replace('_', ' ').replace('-', ' ')
+                .replaceFirstChar { it.uppercaseChar() }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
+                    .semantics {
+                        this.selected = selectedItem
+                        contentDescription = readableLabel
+                    }
                     .clip(CircleShape)
-                    .background(
-                        if (selected) accentColor.copy(alpha = 0.22f)
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                    .then(
-                        if (selected) Modifier.border(2.dp, accentColor, CircleShape) else Modifier
-                    )
-                    .clickable { onSelect(key) },
+                    .clickable(role = Role.RadioButton) { onSelect(key) },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = vector,
-                    contentDescription = key,
-                    tint = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selectedItem) accentColor.copy(alpha = 0.22f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .then(
+                            if (selectedItem) Modifier.border(2.dp, accentColor, CircleShape) else Modifier
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = vector,
+                        contentDescription = null,
+                        tint = if (selectedItem) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -247,7 +280,7 @@ fun CurrencyPickerDialog(
     onSelect: (CurrencyInfo) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(currencies, query) {
         if (query.isBlank()) currencies
         else {
@@ -275,9 +308,10 @@ fun CurrencyPickerDialog(
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(modifier = Modifier.height(320.dp)) {
                     items(filtered, key = { it.code }) { curr ->
+                        val decText = pluralStringResource(R.plurals.decimals_count, curr.decimals, curr.decimals)
                         ListItem(
                             headlineContent = { Text("${curr.code} — ${curr.name}") },
-                            supportingContent = { Text("${curr.symbol}  •  ${curr.decimals} decimals") },
+                            supportingContent = { Text("${curr.symbol}  •  $decText") },
                             trailingContent = {
                                 if (curr.code.equals(selectedCode, ignoreCase = true)) {
                                     Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

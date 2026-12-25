@@ -38,15 +38,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +65,7 @@ import io.openmoney.app.data.local.CategoryEntity
 import io.openmoney.app.data.local.CategoryKind
 import io.openmoney.app.data.local.TransactionType
 import io.openmoney.app.data.repository.CategoryBreakdownItem
+import io.openmoney.app.data.repository.CategoryDeleteImpact
 import io.openmoney.app.ui.components.ColorPickerGrid
 import io.openmoney.app.ui.components.DonutChart
 import io.openmoney.app.ui.components.DonutSlice
@@ -68,6 +73,7 @@ import io.openmoney.app.ui.components.IconPickerGrid
 import io.openmoney.app.ui.components.PeriodSelectorBar
 import io.openmoney.app.ui.theme.IconsCatalog
 import io.openmoney.app.ui.theme.LocalFinanceColors
+import java.math.BigInteger
 
 /**
  * Signature 1Money Categories tab:
@@ -89,28 +95,50 @@ fun CategoriesScreen(
     onSelectPeriodType: (PeriodType) -> Unit,
     onQuickAddForCategory: (TransactionType, CategoryEntity) -> Unit,
     onSaveCategory: (CategoryEntity) -> Unit,
-    onDeleteCategory: (CategoryEntity) -> Unit
+    onDeleteCategory: (CategoryEntity) -> Unit,
+    onLoadDeleteImpact: suspend (Long) -> CategoryDeleteImpact = { CategoryDeleteImpact(0, 0, 0, 0) }
 ) {
     val financeColors = LocalFinanceColors.current
-    var activeKind by remember { mutableStateOf(CategoryKind.EXPENSE) }
-    var editMode by remember { mutableStateOf(false) }
-    var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val locale = LocalConfiguration.current.locales[0]
+    var activeKindName by rememberSaveable { mutableStateOf(CategoryKind.EXPENSE.name) }
+    val activeKind = remember(activeKindName) {
+        CategoryKind.entries.firstOrNull { it.name == activeKindName } ?: CategoryKind.EXPENSE
+    }
+    var editMode by rememberSaveable { mutableStateOf(false) }
+    var editingCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingDeleteCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteImpact by remember { mutableStateOf<CategoryDeleteImpact?>(null) }
     val editLabel = stringResource(R.string.edit_categories)
+
+    val editingCategory = remember(editingCategoryId, categories) {
+        editingCategoryId?.let { id -> categories.firstOrNull { it.id == id } }
+    }
+    val pendingDeleteCategory = remember(pendingDeleteCategoryId, categories) {
+        pendingDeleteCategoryId?.let { id -> categories.firstOrNull { it.id == id } }
+    }
+
+    LaunchedEffect(pendingDeleteCategoryId) {
+        pendingDeleteImpact = pendingDeleteCategoryId?.let { onLoadDeleteImpact(it) }
+    }
 
     val topCategories = remember(categories, activeKind) {
         categories.filter { it.kind == activeKind && it.parentId == null && !it.isArchived }
     }
     val breakdown = if (activeKind == CategoryKind.EXPENSE) expenseBreakdown else incomeBreakdown
     val amountByCatId = remember(breakdown) { breakdown.associate { it.category.id to it.amountBaseMinor } }
-    val totalPeriodMinor = remember(breakdown) { breakdown.sumOf { it.amountBaseMinor } }
+    val totalPeriodMinor = remember(breakdown) {
+        var sum = BigInteger.ZERO
+        for (row in breakdown) sum = sum.add(BigInteger.valueOf(row.amountBaseMinor))
+        sum.coerceIn(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Long.MAX_VALUE)).toLong()
+    }
 
     val donutSlices = remember(breakdown) {
         breakdown.map {
             DonutSlice(
                 id = it.category.id,
                 label = it.category.name,
-                value = it.amountBaseMinor.toFloat(),
+                value = it.amountBaseMinor.toDouble(),
                 color = Color(it.category.colorHex)
             )
         }
@@ -123,8 +151,7 @@ fun CategoriesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Period Selector
-        item(span = { GridItemSpan(4) }) {
+        item(key = "period_bar", span = { GridItemSpan(4) }) {
             PeriodSelectorBar(
                 period = period,
                 onPrevious = onPreviousPeriod,
@@ -133,19 +160,18 @@ fun CategoriesScreen(
             )
         }
 
-        // Expense / Income Toggle
-        item(span = { GridItemSpan(4) }) {
+        item(key = "mode_toggle", span = { GridItemSpan(4) }) {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = activeKind == CategoryKind.EXPENSE,
-                    onClick = { activeKind = CategoryKind.EXPENSE },
+                    onClick = { activeKindName = CategoryKind.EXPENSE.name },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)
                 ) {
                     Text(stringResource(R.string.expenses_mode), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 SegmentedButton(
                     selected = activeKind == CategoryKind.INCOME,
-                    onClick = { activeKind = CategoryKind.INCOME },
+                    onClick = { activeKindName = CategoryKind.INCOME.name },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                 ) {
                     Text(stringResource(R.string.income_mode), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -153,8 +179,7 @@ fun CategoriesScreen(
             }
         }
 
-        // Central 1Money Donut Chart
-        item(span = { GridItemSpan(4) }) {
+        item(key = "donut_header", span = { GridItemSpan(4) }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,20 +191,24 @@ fun CategoriesScreen(
                     centerTitle = stringResource(
                         if (activeKind == CategoryKind.EXPENSE) R.string.expenses_mode else R.string.income_mode
                     ),
-                    centerAmount = MoneyMath.format(totalPeriodMinor, baseCurrency, privacyHidden = privacyMode),
+                    centerAmount = MoneyMath.formatBidi(totalPeriodMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                     centerAmountColor = if (activeKind == CategoryKind.EXPENSE) financeColors.expense else financeColors.income,
                     size = 178.dp,
                     strokeWidth = 20.dp
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = stringResource(R.string.tap_category_hint),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     TextButton(onClick = { editMode = !editMode }) {
                         Text(stringResource(if (editMode) R.string.done else R.string.edit_categories))
@@ -188,7 +217,6 @@ fun CategoriesScreen(
             }
         }
 
-        // 4-column category grid
         items(topCategories, key = { it.id }) { cat ->
             val spentMinor = amountByCatId[cat.id] ?: 0L
             val subCount = categories.count { it.parentId == cat.id && !it.isArchived }
@@ -199,13 +227,13 @@ fun CategoriesScreen(
                     .combinedClickable(
                         onClick = {
                             if (editMode) {
-                                editingCategory = cat
+                                editingCategoryId = cat.id
                             } else {
                                 val txType = if (activeKind == CategoryKind.EXPENSE) TransactionType.EXPENSE else TransactionType.INCOME
                                 onQuickAddForCategory(txType, cat)
                             }
                         },
-                        onLongClick = { editingCategory = cat },
+                        onLongClick = { editingCategoryId = cat.id },
                         onLongClickLabel = editLabel
                     )
                     .padding(vertical = 6.dp, horizontal = 2.dp)
@@ -234,7 +262,7 @@ fun CategoriesScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = MoneyMath.format(spentMinor, baseCurrency, privacyHidden = privacyMode),
+                    text = MoneyMath.formatBidi(spentMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (spentMinor > 0L) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (spentMinor > 0L) {
@@ -255,8 +283,7 @@ fun CategoriesScreen(
             }
         }
 
-        // "+ Add Category" tile at end of grid
-        item {
+        item(key = "add_tile") {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -293,7 +320,7 @@ fun CategoriesScreen(
                 showCreateDialog = false
             },
             onSaveSubcategory = { onSaveCategory(it) },
-            onDelete = null,
+            onRequestDelete = null,
             onDismiss = { showCreateDialog = false }
         )
     }
@@ -306,14 +333,64 @@ fun CategoriesScreen(
             subcategories = subs,
             onSave = {
                 onSaveCategory(it)
-                editingCategory = null
+                editingCategoryId = null
             },
             onSaveSubcategory = { onSaveCategory(it) },
-            onDelete = {
-                onDeleteCategory(it)
-                if (it.id == cat.id) editingCategory = null
+            onRequestDelete = { target ->
+                pendingDeleteCategoryId = target.id
             },
-            onDismiss = { editingCategory = null }
+            onDismiss = { editingCategoryId = null }
+        )
+    }
+
+    pendingDeleteCategory?.let { target ->
+        val impact = pendingDeleteImpact
+        AlertDialog(
+            onDismissRequest = { pendingDeleteCategoryId = null },
+            title = { Text(stringResource(R.string.confirm_delete_category_title)) },
+            text = {
+                val subCountText = pluralStringResource(
+                    R.plurals.subcategories_count,
+                    impact?.subcategoryCount ?: 0,
+                    impact?.subcategoryCount ?: 0
+                )
+                val budgetCountText = pluralStringResource(
+                    R.plurals.budgets_count,
+                    impact?.budgetCount ?: 0,
+                    impact?.budgetCount ?: 0
+                )
+                val txCountText = pluralStringResource(
+                    R.plurals.transactions_count,
+                    impact?.transactionCount ?: 0,
+                    impact?.transactionCount ?: 0
+                )
+                val ruleCountText = pluralStringResource(
+                    R.plurals.rules_count,
+                    impact?.recurringRuleCount ?: 0,
+                    impact?.recurringRuleCount ?: 0
+                )
+                Text(
+                    stringResource(
+                        R.string.confirm_delete_category_message,
+                        target.name,
+                        subCountText,
+                        budgetCountText,
+                        txCountText,
+                        ruleCountText
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val deletingParent = target.id == editingCategoryId
+                    pendingDeleteCategoryId = null
+                    onDeleteCategory(target)
+                    if (deletingParent) editingCategoryId = null
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteCategoryId = null }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
 }
@@ -325,13 +402,23 @@ private fun CategoryEditDialog(
     subcategories: List<CategoryEntity>,
     onSave: (CategoryEntity) -> Unit,
     onSaveSubcategory: (CategoryEntity) -> Unit,
-    onDelete: ((CategoryEntity) -> Unit)?,
+    onRequestDelete: ((CategoryEntity) -> Unit)?,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(category?.name ?: "") }
-    var iconKey by remember { mutableStateOf(category?.iconKey ?: "category") }
-    var colorHex by remember { mutableLongStateOf(category?.colorHex ?: IconsCatalog.paletteColors.first()) }
-    var newSubName by remember { mutableStateOf("") }
+    val formKey = category?.id ?: -1L
+    var name by rememberSaveable(formKey) { mutableStateOf(category?.name ?: "") }
+    var iconKey by rememberSaveable(formKey) { mutableStateOf(category?.iconKey ?: "category") }
+    var colorHex by rememberSaveable(formKey) { mutableLongStateOf(category?.colorHex ?: IconsCatalog.paletteColors.first()) }
+    var newSubName by rememberSaveable(formKey) { mutableStateOf("") }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    var isAddingSub by remember { mutableStateOf(false) }
+
+    val errorRequired = stringResource(R.string.error_required_field)
+
+    LaunchedEffect(subcategories.size) {
+        isAddingSub = false
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -341,9 +428,12 @@ private fun CategoryEditDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(if (category == null) R.string.add_category else R.string.edit_category))
-                if (category != null && onDelete != null) {
-                    IconButton(onClick = { onDelete(category) }) {
+                Text(
+                    stringResource(if (category == null) R.string.add_category else R.string.edit_category),
+                    modifier = Modifier.weight(1f)
+                )
+                if (category != null && onRequestDelete != null) {
+                    IconButton(onClick = { onRequestDelete(category) }) {
                         Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -356,8 +446,13 @@ private fun CategoryEditDialog(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        nameError = null
+                    },
                     label = { Text(stringResource(R.string.name)) },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { msg -> { Text(msg) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -379,9 +474,15 @@ private fun CategoryEditDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("• ${sub.name}", style = MaterialTheme.typography.bodyMedium)
-                            if (onDelete != null) {
-                                IconButton(onClick = { onDelete(sub) }) {
+                            Text(
+                                "• ${sub.name}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (onRequestDelete != null) {
+                                IconButton(onClick = { onRequestDelete(sub) }) {
                                     Icon(
                                         Icons.Rounded.Delete,
                                         contentDescription = stringResource(R.string.delete),
@@ -403,21 +504,25 @@ private fun CategoryEditDialog(
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = {
-                            val trimmed = newSubName.trim()
-                            if (trimmed.isNotEmpty()) {
-                                onSaveSubcategory(
-                                    CategoryEntity(
-                                        name = trimmed,
-                                        kind = kind,
-                                        parentId = category.id,
-                                        iconKey = iconKey,
-                                        colorHex = colorHex
+                        IconButton(
+                            enabled = !isAddingSub,
+                            onClick = {
+                                val trimmed = newSubName.trim()
+                                if (trimmed.isNotEmpty() && !isAddingSub) {
+                                    isAddingSub = true
+                                    onSaveSubcategory(
+                                        CategoryEntity(
+                                            name = trimmed,
+                                            kind = kind,
+                                            parentId = category.id,
+                                            iconKey = iconKey,
+                                            colorHex = colorHex
+                                        )
                                     )
-                                )
-                                newSubName = ""
+                                    newSubName = ""
+                                }
                             }
-                        }) {
+                        ) {
                             Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add))
                         }
                     }
@@ -425,9 +530,16 @@ private fun CategoryEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val trimmed = name.trim()
-                if (trimmed.isNotEmpty()) {
+            TextButton(
+                enabled = !isSaving,
+                onClick = {
+                    if (isSaving) return@TextButton
+                    val trimmed = name.trim()
+                    if (trimmed.isEmpty()) {
+                        nameError = errorRequired
+                        return@TextButton
+                    }
+                    isSaving = true
                     onSave(
                         (category ?: CategoryEntity(name = trimmed, kind = kind)).copy(
                             name = trimmed,
@@ -436,7 +548,7 @@ private fun CategoryEditDialog(
                         )
                     )
                 }
-            }) {
+            ) {
                 Text(stringResource(R.string.save))
             }
         },

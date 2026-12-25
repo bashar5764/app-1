@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -28,8 +29,8 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -39,21 +40,33 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openmoney.app.R
 import io.openmoney.app.core.money.CurrencyCatalog
@@ -63,12 +76,14 @@ import io.openmoney.app.data.local.AccountEntity
 import io.openmoney.app.data.local.AccountType
 import io.openmoney.app.data.local.DebtDirection
 import io.openmoney.app.data.local.PersonEntity
+import io.openmoney.app.data.repository.AccountDeleteImpact
 import io.openmoney.app.data.repository.PersonWithBalance
 import io.openmoney.app.ui.components.ColorPickerGrid
 import io.openmoney.app.ui.components.CurrencyPickerDialog
 import io.openmoney.app.ui.components.IconPickerGrid
 import io.openmoney.app.ui.theme.IconsCatalog
 import io.openmoney.app.ui.theme.LocalFinanceColors
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,7 +104,7 @@ fun AccountsScreen(
     onQuickTransferFrom: (Long) -> Unit,
     onSavePerson: (PersonEntity) -> Unit,
     onDeletePerson: (PersonEntity) -> Unit,
-    onRecordPersonEntry: (
+    onRecordPersonEntry: suspend (
         personId: Long,
         direction: DebtDirection,
         amountMinor: Long,
@@ -97,37 +112,76 @@ fun AccountsScreen(
         note: String,
         moveMoney: Boolean,
         accountId: Long?
-    ) -> Unit,
-    onDeletePersonEntry: (Long) -> Unit
+    ) -> Result<Unit>,
+    onDeletePersonEntry: (Long) -> Unit,
+    onHasTransactionsForAccount: suspend (Long) -> Boolean = { false },
+    onLoadAccountDeleteImpact: suspend (Long) -> AccountDeleteImpact = { AccountDeleteImpact(0, 0) },
+    onLoadPersonDeleteImpact: suspend (Long) -> Int = { 0 }
 ) {
     val financeColors = LocalFinanceColors.current
-    var showAddAccount by remember { mutableStateOf(false) }
-    var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
-    var showAddPerson by remember { mutableStateOf(false) }
-    var activePersonId by remember { mutableStateOf<Long?>(null) }
+    val locale = LocalConfiguration.current.locales[0]
+    var showAddAccount by rememberSaveable { mutableStateOf(false) }
+    var editingAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showAddPerson by rememberSaveable { mutableStateOf(false) }
+    var activePersonId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+
+    var pendingDeleteAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteAccountImpact by remember { mutableStateOf<AccountDeleteImpact?>(null) }
+    var pendingDeletePersonId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeletePersonImpact by remember { mutableStateOf<Int?>(null) }
+    var pendingDeleteEntryId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val editingAccount = remember(editingAccountId, accounts) {
+        editingAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+    }
     val activePersonForEntry = remember(activePersonId, persons) {
         activePersonId?.let { id -> persons.firstOrNull { it.person.id == id } }
     }
+    val pendingDeleteAccount = remember(pendingDeleteAccountId, accounts) {
+        pendingDeleteAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+    }
+    val pendingDeletePerson = remember(pendingDeletePersonId, persons) {
+        pendingDeletePersonId?.let { id -> persons.firstOrNull { it.person.id == id }?.person }
+    }
+
+    var editingAccountHasTxs by remember { mutableStateOf(false) }
+    LaunchedEffect(editingAccountId) {
+        editingAccountHasTxs = editingAccountId?.let { onHasTransactionsForAccount(it) } ?: false
+    }
+    LaunchedEffect(pendingDeleteAccountId) {
+        pendingDeleteAccountImpact = pendingDeleteAccountId?.let { onLoadAccountDeleteImpact(it) }
+    }
+    LaunchedEffect(pendingDeletePersonId) {
+        pendingDeletePersonImpact = pendingDeletePersonId?.let { onLoadPersonDeleteImpact(it) }
+    }
 
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
+    val archivedAccounts = remember(accounts) { accounts.filter { it.isArchived } }
     val regularAccounts = remember(activeAccounts) { activeAccounts.filter { it.type == AccountType.REGULAR } }
     val savingsAccounts = remember(activeAccounts) { activeAccounts.filter { it.type == AccountType.SAVINGS } }
     val creditAccounts = remember(activeAccounts) { activeAccounts.filter { it.type == AccountType.CREDIT_CARD } }
     val debtAccounts = remember(activeAccounts) { activeAccounts.filter { it.type == AccountType.DEBT } }
+
+    val privacyToggleHint = stringResource(R.string.toggle_privacy_hint)
+    val privacyStateDesc = stringResource(if (privacyMode) R.string.privacy_hidden else R.string.privacy_visible)
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Hero Net Worth Card
-        item {
+        item(key = "hero_net_worth") {
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onTogglePrivacy() }
+                    .semantics {
+                        contentDescription = privacyToggleHint
+                        stateDescription = privacyStateDesc
+                    }
+                    .clickable(role = Role.Switch) { onTogglePrivacy() }
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -136,10 +190,10 @@ fun AccountsScreen(
                     Text(
                         text = stringResource(R.string.net_worth),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
                     Text(
-                        text = MoneyMath.format(totalNetWorthBaseMinor, baseCurrency, privacyHidden = privacyMode),
+                        text = MoneyMath.formatBidi(totalNetWorthBaseMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -154,89 +208,90 @@ fun AccountsScreen(
                     if (perCurrencyTotals.size > 1) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             perCurrencyTotals.forEach { (code, minor) ->
                                 val curr = CurrencyCatalog.find(code, customCurrencies)
-                                AssistChip(
-                                    onClick = {},
-                                    label = {
-                                        Text(
-                                            "$code: ${MoneyMath.format(minor, curr, privacyHidden = privacyMode)}",
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                                ) {
+                                    Text(
+                                        text = "$code: ${MoneyMath.formatBidi(minor, curr, privacyHidden = privacyMode, locale = locale)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         OutlinedButton(onClick = { showAddAccount = true }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.add_account))
+                            Text(stringResource(R.string.add_account), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(onClick = { showAddPerson = true }) {
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.add_person))
+                            Text(stringResource(R.string.add_person), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
 
-        // Regular Accounts
         if (regularAccounts.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.regular_accounts)) }
+            item(key = "hdr_regular") { SectionHeader(stringResource(R.string.regular_accounts)) }
             items(regularAccounts, key = { it.id }) { acc ->
                 AccountCard(
                     account = acc,
                     currency = CurrencyCatalog.find(acc.currencyCode, customCurrencies),
                     privacyMode = privacyMode,
-                    onClick = { editingAccount = acc },
+                    onClick = { editingAccountId = acc.id },
                     onQuickTransfer = { onQuickTransferFrom(acc.id) }
                 )
             }
         }
 
-        // Savings Goals
         if (savingsAccounts.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.savings_goals)) }
+            item(key = "hdr_savings") { SectionHeader(stringResource(R.string.savings_goals)) }
             items(savingsAccounts, key = { it.id }) { acc ->
                 AccountCard(
                     account = acc,
                     currency = CurrencyCatalog.find(acc.currencyCode, customCurrencies),
                     privacyMode = privacyMode,
-                    onClick = { editingAccount = acc },
+                    onClick = { editingAccountId = acc.id },
                     onQuickTransfer = { onQuickTransferFrom(acc.id) }
                 )
             }
         }
 
-        // Credit Cards
         if (creditAccounts.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.credit_cards)) }
+            item(key = "hdr_credit") { SectionHeader(stringResource(R.string.credit_cards)) }
             items(creditAccounts, key = { it.id }) { acc ->
                 AccountCard(
                     account = acc,
                     currency = CurrencyCatalog.find(acc.currencyCode, customCurrencies),
                     privacyMode = privacyMode,
-                    onClick = { editingAccount = acc },
+                    onClick = { editingAccountId = acc.id },
                     onQuickTransfer = { onQuickTransferFrom(acc.id) }
                 )
             }
         }
 
-        // Dedicated Debt Accounts + Per-Person IOU Ledger
         if (debtAccounts.isNotEmpty() || persons.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.debts_and_people)) }
+            item(key = "hdr_debts") { SectionHeader(stringResource(R.string.debts_and_people)) }
             items(debtAccounts, key = { "debt_${it.id}" }) { acc ->
                 AccountCard(
                     account = acc,
                     currency = CurrencyCatalog.find(acc.currencyCode, customCurrencies),
                     privacyMode = privacyMode,
-                    onClick = { editingAccount = acc },
+                    onClick = { editingAccountId = acc.id },
                     onQuickTransfer = { onQuickTransferFrom(acc.id) }
                 )
             }
@@ -252,6 +307,8 @@ fun AccountsScreen(
                     p.netBalanceMinor < 0L -> financeColors.debtNegative
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
+                val entriesText = pluralStringResource(R.plurals.entries_count, p.entries.size, p.entries.size)
+                val absNet = if (p.netBalanceMinor == Long.MIN_VALUE) Long.MAX_VALUE else abs(p.netBalanceMinor)
                 Card(
                     onClick = { activePersonId = p.person.id },
                     shape = RoundedCornerShape(16.dp),
@@ -264,15 +321,22 @@ fun AccountsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(p.person.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "$statusLabel • ${p.entries.size} entries",
+                                p.person.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "$statusLabel • $entriesText",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = statusColor
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = MoneyMath.format(abs(p.netBalanceMinor), curr, privacyHidden = privacyMode),
+                            text = MoneyMath.formatBidi(absNet, curr, privacyHidden = privacyMode, locale = locale),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = statusColor
@@ -281,11 +345,38 @@ fun AccountsScreen(
                 }
             }
         }
+
+        if (archivedAccounts.isNotEmpty()) {
+            item(key = "archived_toggle") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeader("${stringResource(R.string.archived_accounts)} (${archivedAccounts.size})")
+                    TextButton(onClick = { showArchived = !showArchived }) {
+                        Text(stringResource(if (showArchived) R.string.hide_archived else R.string.show_archived))
+                    }
+                }
+            }
+            if (showArchived) {
+                items(archivedAccounts, key = { "arch_${it.id}" }) { acc ->
+                    AccountCard(
+                        account = acc,
+                        currency = CurrencyCatalog.find(acc.currencyCode, customCurrencies),
+                        privacyMode = privacyMode,
+                        onClick = { editingAccountId = acc.id },
+                        onQuickTransfer = null
+                    )
+                }
+            }
+        }
     }
 
     if (showAddAccount) {
         AccountEditDialog(
             account = null,
+            hasTransactions = false,
             defaultCurrency = baseCurrency.code,
             customCurrencies = customCurrencies,
             onSave = {
@@ -293,7 +384,7 @@ fun AccountsScreen(
                 showAddAccount = false
             },
             onArchive = null,
-            onDelete = null,
+            onRequestDelete = null,
             onDismiss = { showAddAccount = false }
         )
     }
@@ -301,21 +392,60 @@ fun AccountsScreen(
     editingAccount?.let { acc ->
         AccountEditDialog(
             account = acc,
+            hasTransactions = editingAccountHasTxs,
             defaultCurrency = acc.currencyCode,
             customCurrencies = customCurrencies,
             onSave = {
                 onSaveAccount(it)
-                editingAccount = null
+                editingAccountId = null
             },
             onArchive = {
                 onArchiveAccount(acc.id, !acc.isArchived)
-                editingAccount = null
+                editingAccountId = null
             },
-            onDelete = {
-                onDeleteAccount(acc.id)
-                editingAccount = null
+            onRequestDelete = {
+                pendingDeleteAccountId = acc.id
             },
-            onDismiss = { editingAccount = null }
+            onDismiss = { editingAccountId = null }
+        )
+    }
+
+    pendingDeleteAccount?.let { acc ->
+        val impact = pendingDeleteAccountImpact
+        AlertDialog(
+            onDismissRequest = { pendingDeleteAccountId = null },
+            title = { Text(stringResource(R.string.confirm_delete_account_title)) },
+            text = {
+                val txCountText = pluralStringResource(
+                    R.plurals.transactions_count,
+                    impact?.transactionCount ?: 0,
+                    impact?.transactionCount ?: 0
+                )
+                val ruleCountText = pluralStringResource(
+                    R.plurals.rules_count,
+                    impact?.recurringRuleCount ?: 0,
+                    impact?.recurringRuleCount ?: 0
+                )
+                Text(
+                    stringResource(
+                        R.string.confirm_delete_account_message,
+                        acc.name,
+                        txCountText,
+                        ruleCountText
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = acc.id
+                    pendingDeleteAccountId = null
+                    editingAccountId = null
+                    onDeleteAccount(id)
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteAccountId = null }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
 
@@ -347,14 +477,58 @@ fun AccountsScreen(
                     moveMoney,
                     accId
                 )
-                activePersonId = null
             },
-            onDeleteEntry = onDeletePersonEntry,
-            onDeletePerson = {
-                onDeletePerson(personWithBalance.person)
-                activePersonId = null
-            },
+            onRequestDeleteEntry = { entryId -> pendingDeleteEntryId = entryId },
+            onRequestDeletePerson = { pendingDeletePersonId = personWithBalance.person.id },
             onDismiss = { activePersonId = null }
+        )
+    }
+
+    pendingDeletePerson?.let { person ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePersonId = null },
+            title = { Text(stringResource(R.string.confirm_delete_person_title)) },
+            text = {
+                val entriesText = pluralStringResource(
+                    R.plurals.entries_count,
+                    pendingDeletePersonImpact ?: 0,
+                    pendingDeletePersonImpact ?: 0
+                )
+                Text(
+                    stringResource(
+                        R.string.confirm_delete_person_message,
+                        person.name,
+                        entriesText
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeletePersonId = null
+                    activePersonId = null
+                    onDeletePerson(person)
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePersonId = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
+    pendingDeleteEntryId?.let { entryId ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntryId = null },
+            title = { Text(stringResource(R.string.confirm_delete_generic_title)) },
+            text = { Text(stringResource(R.string.confirm_delete_generic_message, stringResource(R.string.debts_and_people))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteEntryId = null
+                    onDeletePersonEntry(entryId)
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEntryId = null }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
 }
@@ -376,8 +550,9 @@ private fun AccountCard(
     currency: CurrencyInfo,
     privacyMode: Boolean,
     onClick: () -> Unit,
-    onQuickTransfer: () -> Unit
+    onQuickTransfer: (() -> Unit)?
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -405,31 +580,38 @@ private fun AccountCard(
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(account.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        account.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     val subtitle = buildList {
                         add(account.currencyCode)
-                        if (account.excludeFromTotal) add("Excluded")
+                        if (account.excludeFromTotal) add(stringResource(R.string.excluded_badge))
                         if (account.type == AccountType.CREDIT_CARD && account.dueDayOfMonth != null) {
-                            add("Due day ${account.dueDayOfMonth}")
+                            add(stringResource(R.string.due_day_badge, account.dueDayOfMonth))
                         }
                     }.joinToString(" • ")
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    text = MoneyMath.format(account.currentBalanceMinor, currency, privacyHidden = privacyMode),
+                    text = MoneyMath.formatBidi(account.currentBalanceMinor, currency, privacyHidden = privacyMode, locale = locale),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (account.currentBalanceMinor < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
-                IconButton(onClick = onQuickTransfer) {
-                    Icon(Icons.Rounded.SwapHoriz, contentDescription = stringResource(R.string.transfer))
+                if (onQuickTransfer != null) {
+                    IconButton(onClick = onQuickTransfer) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = stringResource(R.string.transfer))
+                    }
                 }
             }
 
-            // Savings Goal Progress Bar
             if (account.type == AccountType.SAVINGS && (account.targetAmountMinor ?: 0L) > 0L) {
                 val target = account.targetAmountMinor!!
-                val fraction = (account.currentBalanceMinor.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+                val fraction = (account.currentBalanceMinor.toDouble() / target.toDouble()).coerceIn(0.0, 1.0).toFloat()
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier
@@ -441,20 +623,19 @@ private fun AccountCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                    Text("${(fraction * 100f).toInt()}%", style = MaterialTheme.typography.labelSmall)
                     Text(
-                        "${stringResource(R.string.target_goal)}: ${MoneyMath.format(target, currency, privacyHidden = privacyMode)}",
+                        "${stringResource(R.string.target_goal)}: ${MoneyMath.formatBidi(target, currency, privacyHidden = privacyMode, locale = locale)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Credit Limit Utilization Bar
             if (account.type == AccountType.CREDIT_CARD && (account.creditLimitMinor ?: 0L) > 0L) {
                 val limit = account.creditLimitMinor!!
-                val used = (-account.currentBalanceMinor).coerceAtLeast(0L)
-                val fraction = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+                val used = if (account.currentBalanceMinor == Long.MIN_VALUE) Long.MAX_VALUE else (-account.currentBalanceMinor).coerceAtLeast(0L)
+                val fraction = (used.toDouble() / limit.toDouble()).coerceIn(0.0, 1.0).toFloat()
                 LinearProgressIndicator(
                     progress = { fraction },
                     color = if (fraction > 0.8f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -464,7 +645,7 @@ private fun AccountCard(
                         .clip(RoundedCornerShape(4.dp))
                 )
                 Text(
-                    "${stringResource(R.string.credit_limit)}: ${MoneyMath.format(limit, currency, privacyHidden = privacyMode)}",
+                    "${stringResource(R.string.credit_limit)}: ${MoneyMath.formatBidi(limit, currency, privacyHidden = privacyMode, locale = locale)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -477,37 +658,50 @@ private fun AccountCard(
 @Composable
 private fun AccountEditDialog(
     account: AccountEntity?,
+    hasTransactions: Boolean,
     defaultCurrency: String,
     customCurrencies: List<CurrencyInfo>,
     onSave: (AccountEntity) -> Unit,
     onArchive: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
+    onRequestDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(account?.name ?: "") }
-    var type by remember { mutableStateOf(account?.type ?: AccountType.REGULAR) }
-    var currencyCode by remember { mutableStateOf(account?.currencyCode ?: defaultCurrency) }
+    val formKey = account?.id ?: -1L
+    var name by rememberSaveable(formKey) { mutableStateOf(account?.name ?: "") }
+    var typeName by rememberSaveable(formKey) { mutableStateOf((account?.type ?: AccountType.REGULAR).name) }
+    val type = remember(typeName) {
+        AccountType.entries.firstOrNull { it.name == typeName } ?: AccountType.REGULAR
+    }
+    var currencyCode by rememberSaveable(formKey) { mutableStateOf(account?.currencyCode ?: defaultCurrency) }
     val currInfo = CurrencyCatalog.find(currencyCode, customCurrencies)
-    var initialText by remember {
+    var initialText by rememberSaveable(formKey) {
         mutableStateOf(
             if (account != null) MoneyMath.formatPlainMajor(account.initialBalanceMinor, currInfo.decimals) else "0"
         )
     }
-    var targetText by remember {
-        mutableStateOf(
-            account?.targetAmountMinor?.let { MoneyMath.formatPlainMajor(it, currInfo.decimals) } ?: ""
-        )
+    var targetText by rememberSaveable(formKey) {
+        mutableStateOf(account?.targetAmountMinor?.let { MoneyMath.formatPlainMajor(it, currInfo.decimals) } ?: "")
     }
-    var creditLimitText by remember {
-        mutableStateOf(
-            account?.creditLimitMinor?.let { MoneyMath.formatPlainMajor(it, currInfo.decimals) } ?: ""
-        )
+    var creditLimitText by rememberSaveable(formKey) {
+        mutableStateOf(account?.creditLimitMinor?.let { MoneyMath.formatPlainMajor(it, currInfo.decimals) } ?: "")
     }
-    var dueDayText by remember { mutableStateOf(account?.dueDayOfMonth?.toString() ?: "") }
-    var excludeFromTotal by remember { mutableStateOf(account?.excludeFromTotal ?: false) }
-    var iconKey by remember { mutableStateOf(account?.iconKey ?: "wallet") }
-    var colorHex by remember { mutableLongStateOf(account?.colorHex ?: 0xFF0E6B58L) }
-    var showCurrencyPicker by remember { mutableStateOf(false) }
+    var dueDayText by rememberSaveable(formKey) { mutableStateOf(account?.dueDayOfMonth?.toString() ?: "") }
+    var excludeFromTotal by rememberSaveable(formKey) { mutableStateOf(account?.excludeFromTotal ?: false) }
+    var iconKey by rememberSaveable(formKey) { mutableStateOf(account?.iconKey ?: "wallet") }
+    var colorHex by rememberSaveable(formKey) { mutableLongStateOf(account?.colorHex ?: 0xFF0E6B58L) }
+    var showCurrencyPicker by rememberSaveable { mutableStateOf(false) }
+
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var initialError by remember { mutableStateOf<String?>(null) }
+    var targetError by remember { mutableStateOf<String?>(null) }
+    var limitError by remember { mutableStateOf<String?>(null) }
+    var dueDayError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val errRequired = stringResource(R.string.error_required_field)
+    val errNumber = stringResource(R.string.error_invalid_number)
+    val errDueDay = stringResource(R.string.error_invalid_due_day)
+    val currencyLocked = account != null && hasTransactions
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -517,15 +711,24 @@ private fun AccountEditDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(if (account == null) R.string.add_account else R.string.edit_account))
+                Text(
+                    stringResource(if (account == null) R.string.add_account else R.string.edit_account),
+                    modifier = Modifier.weight(1f)
+                )
                 Row {
                     if (onArchive != null) {
+                        val isArch = account?.isArchived == true
                         IconButton(onClick = onArchive) {
-                            Icon(Icons.Rounded.Archive, contentDescription = stringResource(R.string.archive_account))
+                            Icon(
+                                if (isArch) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
+                                contentDescription = stringResource(
+                                    if (isArch) R.string.unarchive_account else R.string.archive_account
+                                )
+                            )
                         }
                     }
-                    if (onDelete != null) {
-                        IconButton(onClick = onDelete) {
+                    if (onRequestDelete != null) {
+                        IconButton(onClick = onRequestDelete) {
                             Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -539,8 +742,13 @@ private fun AccountEditDialog(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        nameError = null
+                    },
                     label = { Text(stringResource(R.string.name)) },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { msg -> { Text(msg) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -554,18 +762,19 @@ private fun AccountEditDialog(
                     ).forEach { (t, res) ->
                         FilterChip(
                             selected = type == t,
-                            onClick = { type = t },
+                            onClick = { typeName = t.name },
                             label = { Text(stringResource(res)) }
                         )
                     }
                 }
                 OutlinedButton(
                     onClick = { showCurrencyPicker = true },
+                    enabled = !currencyLocked,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("${stringResource(R.string.currency)}: ${currInfo.code} (${currInfo.symbol})")
                 }
-                if (account != null) {
+                if (currencyLocked) {
                     Text(
                         text = stringResource(R.string.currency_locked_hint),
                         style = MaterialTheme.typography.bodySmall,
@@ -574,16 +783,28 @@ private fun AccountEditDialog(
                 }
                 OutlinedTextField(
                     value = initialText,
-                    onValueChange = { initialText = it },
+                    onValueChange = {
+                        initialText = it
+                        initialError = null
+                    },
                     label = { Text(stringResource(R.string.initial_balance)) },
+                    isError = initialError != null,
+                    supportingText = initialError?.let { msg -> { Text(msg) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (type == AccountType.SAVINGS) {
                     OutlinedTextField(
                         value = targetText,
-                        onValueChange = { targetText = it },
+                        onValueChange = {
+                            targetText = it
+                            targetError = null
+                        },
                         label = { Text(stringResource(R.string.target_goal)) },
+                        isError = targetError != null,
+                        supportingText = targetError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -591,15 +812,27 @@ private fun AccountEditDialog(
                 if (type == AccountType.CREDIT_CARD) {
                     OutlinedTextField(
                         value = creditLimitText,
-                        onValueChange = { creditLimitText = it },
+                        onValueChange = {
+                            creditLimitText = it
+                            limitError = null
+                        },
                         label = { Text(stringResource(R.string.credit_limit)) },
+                        isError = limitError != null,
+                        supportingText = limitError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = dueDayText,
-                        onValueChange = { dueDayText = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = {
+                            dueDayText = it.filter { ch -> ch in '0'..'9' }.take(2)
+                            dueDayError = null
+                        },
                         label = { Text(stringResource(R.string.due_day_of_month)) },
+                        isError = dueDayError != null,
+                        supportingText = dueDayError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -609,7 +842,11 @@ private fun AccountEditDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.exclude_from_total), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.exclude_from_total),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(checked = excludeFromTotal, onCheckedChange = { excludeFromTotal = it })
                 }
                 Text(stringResource(R.string.color), style = MaterialTheme.typography.labelMedium)
@@ -619,39 +856,81 @@ private fun AccountEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val trimmed = name.trim()
-                if (trimmed.isEmpty()) return@TextButton
-                val initMinor = MoneyMath.parseToMinorUnits(initialText, currInfo.decimals) ?: 0L
-                val targetMinor = if (type == AccountType.SAVINGS) MoneyMath.parseToMinorUnits(targetText, currInfo.decimals) else null
-                val limitMinor = if (type == AccountType.CREDIT_CARD) MoneyMath.parseToMinorUnits(creditLimitText, currInfo.decimals) else null
-                val dueDay = if (type == AccountType.CREDIT_CARD) dueDayText.toIntOrNull()?.coerceIn(1, 31) else null
-                onSave(
-                    (account ?: AccountEntity(name = trimmed)).copy(
-                        name = trimmed,
-                        type = type,
-                        currencyCode = currInfo.code,
-                        initialBalanceMinor = initMinor,
-                        targetAmountMinor = targetMinor,
-                        creditLimitMinor = limitMinor,
-                        dueDayOfMonth = dueDay,
-                        iconKey = iconKey,
-                        colorHex = colorHex,
-                        excludeFromTotal = excludeFromTotal
+            TextButton(
+                enabled = !isSaving,
+                onClick = {
+                    if (isSaving) return@TextButton
+                    val trimmed = name.trim()
+                    if (trimmed.isEmpty()) {
+                        nameError = errRequired
+                        return@TextButton
+                    }
+                    val initMinor = if (initialText.isBlank()) {
+                        0L
+                    } else {
+                        MoneyMath.parseToMinorUnits(initialText, currInfo.decimals)
+                    }
+                    if (initMinor == null) {
+                        initialError = errNumber
+                        return@TextButton
+                    }
+                    val targetMinor = if (type == AccountType.SAVINGS && targetText.isNotBlank()) {
+                        MoneyMath.parseToMinorUnits(targetText, currInfo.decimals).also {
+                            if (it == null || it < 0L) {
+                                targetError = errNumber
+                                return@TextButton
+                            }
+                        }
+                    } else null
+                    val limitMinor = if (type == AccountType.CREDIT_CARD && creditLimitText.isNotBlank()) {
+                        MoneyMath.parseToMinorUnits(creditLimitText, currInfo.decimals).also {
+                            if (it == null || it < 0L) {
+                                limitError = errNumber
+                                return@TextButton
+                            }
+                        }
+                    } else null
+                    val dueDay = if (type == AccountType.CREDIT_CARD && dueDayText.isNotBlank()) {
+                        val parsed = dueDayText.toIntOrNull()
+                        if (parsed == null || parsed !in 1..31) {
+                            dueDayError = errDueDay
+                            return@TextButton
+                        }
+                        parsed
+                    } else null
+                    isSaving = true
+                    onSave(
+                        (account ?: AccountEntity(name = trimmed)).copy(
+                            name = trimmed,
+                            type = type,
+                            currencyCode = currInfo.code,
+                            initialBalanceMinor = initMinor,
+                            targetAmountMinor = targetMinor,
+                            creditLimitMinor = limitMinor,
+                            dueDayOfMonth = dueDay,
+                            iconKey = iconKey,
+                            colorHex = colorHex,
+                            excludeFromTotal = excludeFromTotal
+                        )
                     )
-                )
-            }) { Text(stringResource(R.string.save)) }
+                }
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 
-    if (showCurrencyPicker) {
+    if (showCurrencyPicker && !currencyLocked) {
         CurrencyPickerDialog(
             currencies = CurrencyCatalog.all(customCurrencies),
             selectedCode = currencyCode,
-            onSelect = { currencyCode = it.code },
+            onSelect = {
+                currencyCode = it.code
+                initialError = null
+                targetError = null
+                limitError = null
+            },
             onDismiss = { showCurrencyPicker = false }
         )
     }
@@ -664,10 +943,13 @@ private fun AddPersonDialog(
     onSave: (PersonEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var currencyCode by remember { mutableStateOf(defaultCurrency) }
-    var showCurrencyPicker by remember { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var currencyCode by rememberSaveable { mutableStateOf(defaultCurrency) }
+    var showCurrencyPicker by rememberSaveable { mutableStateOf(false) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val errRequired = stringResource(R.string.error_required_field)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -679,8 +961,13 @@ private fun AddPersonDialog(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        nameError = null
+                    },
                     label = { Text(stringResource(R.string.name)) },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { msg -> { Text(msg) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -700,12 +987,19 @@ private fun AddPersonDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val trimmed = name.trim()
-                if (trimmed.isNotEmpty()) {
+            TextButton(
+                enabled = !isSaving,
+                onClick = {
+                    if (isSaving) return@TextButton
+                    val trimmed = name.trim()
+                    if (trimmed.isEmpty()) {
+                        nameError = errRequired
+                        return@TextButton
+                    }
+                    isSaving = true
                     onSave(PersonEntity(name = trimmed, note = note.trim(), currencyCode = currencyCode))
                 }
-            }) { Text(stringResource(R.string.save)) }
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
@@ -729,16 +1023,29 @@ private fun PersonDebtDialog(
     accounts: List<AccountEntity>,
     currency: CurrencyInfo,
     privacyMode: Boolean,
-    onRecordEntry: (DebtDirection, Long, String, Boolean, Long?) -> Unit,
-    onDeleteEntry: (Long) -> Unit,
-    onDeletePerson: () -> Unit,
+    onRecordEntry: suspend (DebtDirection, Long, String, Boolean, Long?) -> Result<Unit>,
+    onRequestDeleteEntry: (Long) -> Unit,
+    onRequestDeletePerson: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var direction by remember { mutableStateOf(DebtDirection.THEY_OWE) }
-    var amountText by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var moveMoney by remember { mutableStateOf(true) }
-    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    val formKey = personWithBalance.person.id
+    val defaultAccId = remember(accounts, currency.code) {
+        accounts.firstOrNull { it.currencyCode.equals(currency.code, ignoreCase = true) }?.id
+            ?: accounts.firstOrNull()?.id
+    }
+    var directionName by rememberSaveable(formKey) { mutableStateOf(DebtDirection.THEY_OWE.name) }
+    val direction = if (directionName == DebtDirection.I_OWE.name) DebtDirection.I_OWE else DebtDirection.THEY_OWE
+    var amountText by rememberSaveable(formKey) { mutableStateOf("") }
+    var note by rememberSaveable(formKey) { mutableStateOf("") }
+    var moveMoney by rememberSaveable(formKey) { mutableStateOf(accounts.isNotEmpty()) }
+    var selectedAccountId by rememberSaveable(formKey) { mutableStateOf(defaultAccId) }
+    var entryError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val locale = LocalConfiguration.current.locales[0]
+    val errInvalidAmount = stringResource(R.string.error_invalid_amount)
+    val errNoAccount = stringResource(R.string.error_no_account)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -748,8 +1055,8 @@ private fun PersonDebtDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(personWithBalance.person.name)
-                IconButton(onClick = onDeletePerson) {
+                Text(personWithBalance.person.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = onRequestDeletePerson) {
                     Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                 }
             }
@@ -762,19 +1069,25 @@ private fun PersonDebtDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = direction == DebtDirection.THEY_OWE,
-                        onClick = { direction = DebtDirection.THEY_OWE },
+                        onClick = { directionName = DebtDirection.THEY_OWE.name },
                         label = { Text(stringResource(R.string.debt_lent)) }
                     )
                     FilterChip(
                         selected = direction == DebtDirection.I_OWE,
-                        onClick = { direction = DebtDirection.I_OWE },
+                        onClick = { directionName = DebtDirection.I_OWE.name },
                         label = { Text(stringResource(R.string.debt_borrowed)) }
                     )
                 }
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = {
+                        amountText = it
+                        entryError = null
+                    },
                     label = { Text("${stringResource(R.string.amount)} (${currency.code})") },
+                    isError = entryError != null,
+                    supportingText = entryError?.let { msg -> { Text(msg) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -795,14 +1108,27 @@ private fun PersonDebtDialog(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f)
                     )
-                    Switch(checked = moveMoney, onCheckedChange = { moveMoney = it })
+                    Switch(checked = moveMoney, onCheckedChange = {
+                        moveMoney = it
+                        entryError = null
+                    })
+                }
+                if (moveMoney && accounts.isEmpty()) {
+                    Text(
+                        text = errNoAccount,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
                 if (moveMoney && accounts.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         accounts.forEach { acc ->
                             FilterChip(
                                 selected = selectedAccountId == acc.id,
-                                onClick = { selectedAccountId = acc.id },
+                                onClick = {
+                                    selectedAccountId = acc.id
+                                    entryError = null
+                                },
                                 label = { Text("${acc.name} (${acc.currencyCode})") }
                             )
                         }
@@ -818,14 +1144,14 @@ private fun PersonDebtDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${if (entry.direction == DebtDirection.THEY_OWE) "+" else "-"}${MoneyMath.format(entry.amountMinor, currency, privacyHidden = privacyMode)}",
+                                    text = "${if (entry.direction == DebtDirection.THEY_OWE) "+" else "-"}${MoneyMath.formatBidi(entry.amountMinor, currency, privacyHidden = privacyMode, locale = locale)}",
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 if (entry.note.isNotBlank()) {
                                     Text(entry.note, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            IconButton(onClick = { onDeleteEntry(entry.id) }) {
+                            IconButton(onClick = { onRequestDeleteEntry(entry.id) }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), modifier = Modifier.size(18.dp))
                             }
                         }
@@ -834,12 +1160,31 @@ private fun PersonDebtDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val minor = MoneyMath.parseToMinorUnits(amountText, currency.decimals) ?: 0L
-                if (minor > 0L) {
-                    onRecordEntry(direction, minor, note.trim(), moveMoney, selectedAccountId)
+            TextButton(
+                enabled = !isSaving,
+                onClick = {
+                    if (isSaving) return@TextButton
+                    val minor = MoneyMath.parseToMinorUnits(amountText, currency.decimals)
+                    if (minor == null || minor <= 0L) {
+                        entryError = errInvalidAmount
+                        return@TextButton
+                    }
+                    if (moveMoney && (accounts.isEmpty() || selectedAccountId == null)) {
+                        entryError = errNoAccount
+                        return@TextButton
+                    }
+                    isSaving = true
+                    scope.launch {
+                        val res = onRecordEntry(direction, minor, note.trim(), moveMoney, selectedAccountId)
+                        isSaving = false
+                        if (res.isSuccess) {
+                            onDismiss()
+                        } else {
+                            entryError = res.exceptionOrNull()?.message ?: errInvalidAmount
+                        }
+                    }
                 }
-            }) { Text(stringResource(R.string.save)) }
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }

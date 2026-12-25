@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,9 @@ import io.openmoney.app.core.money.CurrencyCatalog
 
 @Composable
 fun OnboardingScreen(
+    isBusy: Boolean = false,
+    errorMessage: String? = null,
+    onSuppressNextBackgroundLock: () -> Unit = {},
     onCompleteWithStarterData: (baseCurrency: String) -> Unit,
     onCompleteBlank: (baseCurrency: String) -> Unit,
     onImport1MoneyCsv: (baseCurrency: String, uri: Uri) -> Unit
@@ -59,14 +63,24 @@ fun OnboardingScreen(
     var step by rememberSaveable { mutableIntStateOf(1) }
     var selectedCurrency by rememberSaveable { mutableStateOf("USD") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var localBusy by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = step == 2) { step = 1 }
+    // Clear local double-tap lock if parent finishes or returns an error
+    LaunchedEffect(isBusy, errorMessage) {
+        if (!isBusy) localBusy = false
+    }
+
+    val effectiveBusy = isBusy || localBusy
+    BackHandler(enabled = step == 2 && !effectiveBusy) { step = 1 }
 
     val csvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            localBusy = true
             onImport1MoneyCsv(selectedCurrency, uri)
+        } else {
+            localBusy = false
         }
     }
 
@@ -102,7 +116,7 @@ fun OnboardingScreen(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(40.dp)
                 )
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.onboarding_welcome),
                         style = MaterialTheme.typography.headlineSmall,
@@ -124,6 +138,21 @@ fun OnboardingScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
 
@@ -200,7 +229,13 @@ fun OnboardingScreen(
                     title = stringResource(R.string.onboarding_starter_pack),
                     description = stringResource(R.string.onboarding_starter_pack_desc),
                     highlighted = true,
-                    onClick = { onCompleteWithStarterData(selectedCurrency) }
+                    enabled = !effectiveBusy,
+                    onClick = {
+                        if (!effectiveBusy) {
+                            localBusy = true
+                            onCompleteWithStarterData(selectedCurrency)
+                        }
+                    }
                 )
 
                 OnboardingOptionCard(
@@ -208,7 +243,14 @@ fun OnboardingScreen(
                     title = stringResource(R.string.onboarding_import_1money),
                     description = stringResource(R.string.onboarding_import_1money_desc),
                     highlighted = false,
-                    onClick = { csvLauncher.launch(arrayOf("text/*", "text/csv", "application/octet-stream")) }
+                    enabled = !effectiveBusy,
+                    onClick = {
+                        if (!effectiveBusy) {
+                            localBusy = true
+                            onSuppressNextBackgroundLock()
+                            csvLauncher.launch(arrayOf("text/*", "text/csv", "application/octet-stream"))
+                        }
+                    }
                 )
 
                 OnboardingOptionCard(
@@ -216,13 +258,20 @@ fun OnboardingScreen(
                     title = stringResource(R.string.onboarding_blank),
                     description = stringResource(R.string.onboarding_blank_desc),
                     highlighted = false,
-                    onClick = { onCompleteBlank(selectedCurrency) }
+                    enabled = !effectiveBusy,
+                    onClick = {
+                        if (!effectiveBusy) {
+                            localBusy = true
+                            onCompleteBlank(selectedCurrency)
+                        }
+                    }
                 )
 
                 Spacer(Modifier.weight(1f))
 
                 OutlinedButton(
                     onClick = { step = 1 },
+                    enabled = !effectiveBusy,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -239,10 +288,12 @@ private fun OnboardingOptionCard(
     title: String,
     description: String,
     highlighted: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
     Card(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (highlighted) {
@@ -264,7 +315,7 @@ private fun OnboardingOptionCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
                     description,

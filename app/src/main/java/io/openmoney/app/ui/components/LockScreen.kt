@@ -30,7 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,39 +43,77 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.openmoney.app.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 
 @Composable
 fun LockScreen(
     biometricEnabled: Boolean,
     expectedPinLength: Int = 4,
-    onVerifyPin: (String) -> Boolean,
+    lockoutUntilMillis: Long = 0L,
+    biometricAutoPromptAttempted: Boolean = false,
+    biometricErrorMessage: String? = null,
+    onMarkBiometricPromptAttempted: () -> Unit = {},
+    onVerifyPin: suspend (String) -> Boolean,
+    onFailedAttempt: suspend () -> Unit = {},
+    onResetLockout: suspend () -> Unit = {},
     onRequestBiometric: () -> Unit,
     onUnlocked: () -> Unit
 ) {
     val pinLen = expectedPinLength.coerceIn(4, 6)
     var entered by rememberSaveable { mutableStateOf("") }
     var showError by rememberSaveable { mutableStateOf(false) }
+    var isVerifying by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    LaunchedEffect(biometricEnabled) {
-        if (biometricEnabled) {
+    val remainingMillis = (lockoutUntilMillis - nowMillis).coerceAtLeast(0L)
+    val isLockedOut = remainingMillis > 0L
+    val remainingSeconds = if (isLockedOut) ceil(remainingMillis / 1000.0).toInt().coerceAtLeast(1) else 0
+
+    LaunchedEffect(lockoutUntilMillis) {
+        nowMillis = System.currentTimeMillis()
+        while (lockoutUntilMillis > nowMillis) {
+            delay(500L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+
+    LaunchedEffect(biometricEnabled, biometricAutoPromptAttempted) {
+        if (biometricEnabled && !biometricAutoPromptAttempted) {
+            onMarkBiometricPromptAttempted()
             onRequestBiometric()
         }
     }
 
     fun pushDigit(d: String) {
-        if (entered.length >= pinLen) return
+        if (isVerifying || isLockedOut || entered.length >= pinLen) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         showError = false
         val next = entered + d
         entered = next
-        if (next.length >= 4 && onVerifyPin(next)) {
-            onUnlocked()
-        } else if (next.length >= pinLen) {
-            showError = true
-            entered = ""
+        if (next.length == pinLen) {
+            isVerifying = true
+            scope.launch {
+                val ok = withContext(Dispatchers.Default) { onVerifyPin(next) }
+                if (ok) {
+                    onResetLockout()
+                    onUnlocked()
+                } else {
+                    onFailedAttempt()
+                    showError = true
+                    entered = ""
+                    nowMillis = System.currentTimeMillis()
+                }
+                isVerifying = false
+            }
         }
     }
 
@@ -120,14 +161,26 @@ fun LockScreen(
             }
 
             Spacer(Modifier.height(10.dp))
-            if (showError) {
-                Text(
+            when {
+                isLockedOut -> Text(
+                    text = stringResource(R.string.pin_lockout_fmt, remainingSeconds),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+                showError -> Text(
                     text = stringResource(R.string.wrong_pin),
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
                 )
-            } else {
-                Spacer(Modifier.height(16.dp))
+                !biometricErrorMessage.isNullOrBlank() -> Text(
+                    text = biometricErrorMessage,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+                else -> Spacer(Modifier.height(16.dp))
             }
 
             Spacer(Modifier.height(16.dp))
@@ -149,6 +202,7 @@ fun LockScreen(
                         r.forEach { d ->
                             FilledTonalButton(
                                 onClick = { pushDigit(d) },
+                                enabled = !isLockedOut && !isVerifying,
                                 modifier = Modifier.weight(1f).height(56.dp),
                                 shape = RoundedCornerShape(16.dp),
                                 contentPadding = PaddingValues(0.dp)
@@ -165,6 +219,7 @@ fun LockScreen(
                     if (biometricEnabled) {
                         FilledTonalButton(
                             onClick = onRequestBiometric,
+                            enabled = !isVerifying,
                             modifier = Modifier.weight(1f).height(56.dp),
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(0.dp)
@@ -176,6 +231,7 @@ fun LockScreen(
                     }
                     FilledTonalButton(
                         onClick = { pushDigit("0") },
+                        enabled = !isLockedOut && !isVerifying,
                         modifier = Modifier.weight(1f).height(56.dp),
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(0.dp)
@@ -183,7 +239,8 @@ fun LockScreen(
                         Text("0", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
                     FilledTonalButton(
-                        onClick = { if (entered.isNotEmpty()) entered = entered.dropLast(1) },
+                        onClick = { if (!isVerifying && entered.isNotEmpty()) entered = entered.dropLast(1) },
+                        enabled = !isVerifying,
                         modifier = Modifier.weight(1f).height(56.dp),
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(0.dp)

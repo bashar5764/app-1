@@ -28,34 +28,31 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import io.openmoney.app.MainActivity
 import io.openmoney.app.OpenMoneyApp
+import io.openmoney.app.R
 import io.openmoney.app.core.money.CurrencyCatalog
 import io.openmoney.app.core.money.MoneyMath
 import io.openmoney.app.core.period.PeriodCalculator
 import io.openmoney.app.core.period.PeriodType
+import io.openmoney.app.core.prefs.AppPreferences
+import io.openmoney.app.data.repository.FinanceRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+
+internal data class BalanceWidgetSnapshot(
+    val netWorthText: String,
+    val incomeText: String,
+    val expenseText: String
+)
 
 class BalanceSummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext as? OpenMoneyApp ?: return
-        val container = app.container
-        val prefs = container.preferences.preferencesFlow.first()
-        val accounts = container.financeRepository.observeActiveAccounts().first()
-        val txs = container.financeRepository.observeAllTransactionsWithDetails().first()
-        val rates = container.financeRepository.observeExchangeRatesMap().first()
-        val customCurrencies = container.financeRepository.observeCustomCurrencies().first()
-        val baseCurr = CurrencyCatalog.find(prefs.baseCurrency, customCurrencies)
+        val snapshot = loadSnapshot(app.container.preferences, app.container.financeRepository)
+            ?: BalanceWidgetSnapshot(netWorthText = "—", incomeText = "—", expenseText = "—")
 
-        val netWorth = container.financeRepository.computeTotalNetWorthBaseMinor(
-            accounts, prefs.baseCurrency, rates, customCurrencies
-        )
-        val monthPeriod = PeriodCalculator.currentPeriod(PeriodType.MONTH, monthStartDay = prefs.monthStartDay)
-        val (income, expense) = container.financeRepository.computeCashFlowTotals(
-            txs, monthPeriod, prefs.baseCurrency, rates, customCurrencies
-        )
-
-        val netWorthStr = MoneyMath.format(netWorth, baseCurr, privacyHidden = prefs.privacyMode)
-        val incomeDisplay = if (prefs.privacyMode) "••••" else "+${MoneyMath.format(income, baseCurr)}"
-        val expenseDisplay = if (prefs.privacyMode) "••••" else "-${MoneyMath.format(expense, baseCurr)}"
+        val appTitle = runCatching { context.getString(R.string.app_name) }.getOrDefault("OpenMoney")
+        val expenseLabel = runCatching { context.getString(R.string.widget_action_expense) }.getOrDefault("- Expense")
+        val incomeLabel = runCatching { context.getString(R.string.widget_action_income) }.getOrDefault("+ Income")
 
         val openAppIntent = Intent(context, MainActivity::class.java)
         val addExpenseIntent = Intent(context, MainActivity::class.java).apply {
@@ -76,14 +73,14 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                         .clickable(actionStartActivity(openAppIntent))
                 ) {
                     Text(
-                        text = "OpenMoney",
+                        text = appTitle,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     )
                     Text(
-                        text = netWorthStr,
+                        text = snapshot.netWorthText,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,
                             fontSize = 22.sp,
@@ -93,12 +90,12 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.height(6.dp))
                     Row(modifier = GlanceModifier.fillMaxWidth()) {
                         Text(
-                            text = incomeDisplay,
+                            text = snapshot.incomeText,
                             style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 12.sp)
                         )
                         Spacer(GlanceModifier.width(12.dp))
                         Text(
-                            text = expenseDisplay,
+                            text = snapshot.expenseText,
                             style = TextStyle(color = GlanceTheme.colors.error, fontSize = 12.sp)
                         )
                     }
@@ -108,7 +105,7 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "- Expense",
+                            text = expenseLabel,
                             modifier = GlanceModifier
                                 .defaultWeight()
                                 .background(GlanceTheme.colors.errorContainer)
@@ -123,7 +120,7 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                         )
                         Spacer(GlanceModifier.width(8.dp))
                         Text(
-                            text = "+ Income",
+                            text = incomeLabel,
                             modifier = GlanceModifier
                                 .defaultWeight()
                                 .background(GlanceTheme.colors.primaryContainer)
@@ -139,6 +136,39 @@ class BalanceSummaryWidget : GlanceAppWidget() {
                     }
                 }
             }
+        }
+    }
+
+    internal suspend fun loadSnapshot(
+        preferences: AppPreferences,
+        financeRepository: FinanceRepository
+    ): BalanceWidgetSnapshot? {
+        return try {
+            val prefs = preferences.preferencesFlow.first()
+            val accounts = financeRepository.observeActiveAccounts().first()
+            val rates = financeRepository.observeExchangeRatesMap().first()
+            val customCurrencies = financeRepository.observeCustomCurrencies().first()
+            val baseCurr = CurrencyCatalog.find(prefs.baseCurrency, customCurrencies)
+
+            val netWorth = financeRepository.computeTotalNetWorthBaseMinor(
+                accounts, prefs.baseCurrency, rates, customCurrencies
+            )
+            val monthPeriod = PeriodCalculator.currentPeriod(PeriodType.MONTH, monthStartDay = prefs.monthStartDay)
+            val (income, expense) = financeRepository.getCashFlowTotalsForPeriod(
+                monthPeriod, prefs.baseCurrency, rates, customCurrencies
+            )
+
+            BalanceWidgetSnapshot(
+                netWorthText = MoneyMath.formatBidi(netWorth, baseCurr, privacyHidden = prefs.privacyMode),
+                incomeText = if (income > 0L) MoneyMath.formatBidi(income, baseCurr, showSign = true, privacyHidden = prefs.privacyMode)
+                else MoneyMath.formatBidi(0L, baseCurr, privacyHidden = prefs.privacyMode),
+                expenseText = if (expense > 0L) MoneyMath.formatBidi(-expense, baseCurr, privacyHidden = prefs.privacyMode)
+                else MoneyMath.formatBidi(0L, baseCurr, privacyHidden = prefs.privacyMode)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 }

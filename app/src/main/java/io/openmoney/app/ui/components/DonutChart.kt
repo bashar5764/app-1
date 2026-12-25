@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,17 +21,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 data class DonutSlice(
     val id: Long,
     val label: String,
-    val value: Float,
+    val value: Double,
     val color: Color
-)
+) {
+    constructor(id: Long, label: String, value: Float, color: Color) : this(id, label, value.toDouble(), color)
+}
 
 /**
  * Signature 1Money-style donut chart showing proportional spending/income
- * with central summary text.
+ * with central summary text. Uses Double ratios to preserve precision above 2^24.
  */
 @Composable
 fun DonutChart(
@@ -43,16 +47,18 @@ fun DonutChart(
     modifier: Modifier = Modifier
 ) {
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val total = slices.sumOf { it.value.toDouble() }.toFloat()
-    val a11ySummary = if (total > 0f && slices.isNotEmpty()) {
-        val topSlices = slices.take(3).joinToString(", ") { s ->
-            val pct = ((s.value / total) * 100f).toInt()
+    val positiveSlices = slices.filter { it.value.isFinite() && it.value > 0.0 }
+    val total = positiveSlices.sumOf { it.value }
+    val a11ySummary = if (total > 0.0 && positiveSlices.isNotEmpty()) {
+        val topSlices = positiveSlices.take(3).joinToString(", ") { s ->
+            val pct = ((s.value / total) * 100.0).roundToInt()
             "${s.label} $pct%"
         }
         "$centerTitle: $centerAmount. $topSlices"
     } else {
         "$centerTitle: $centerAmount"
     }
+    val innerMaxWidth = (size - strokeWidth * 2 - 12.dp).coerceAtLeast(48.dp)
 
     Box(
         modifier = modifier
@@ -67,7 +73,7 @@ fun DonutChart(
             val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
             val topLeft = Offset(strokePx / 2f, strokePx / 2f)
 
-            if (total <= 0f || slices.isEmpty()) {
+            if (total <= 0.0 || positiveSlices.isEmpty()) {
                 drawArc(
                     color = trackColor,
                     startAngle = 0f,
@@ -79,9 +85,9 @@ fun DonutChart(
                 )
             } else {
                 var startAngle = -90f
-                val gap = if (slices.size > 1) 2f else 0f
-                for (slice in slices) {
-                    val sweep = (slice.value / total) * 360f
+                val gap = if (positiveSlices.size > 1) 2f else 0f
+                for (slice in positiveSlices) {
+                    val sweep = ((slice.value / total) * 360.0).toFloat()
                     if (sweep > 0.5f) {
                         drawArc(
                             color = slice.color,
@@ -98,7 +104,10 @@ fun DonutChart(
             }
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.widthIn(max = innerMaxWidth),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
                 text = centerTitle,
                 style = MaterialTheme.typography.labelMedium,

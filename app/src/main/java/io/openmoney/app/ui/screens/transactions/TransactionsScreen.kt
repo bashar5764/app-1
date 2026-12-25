@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,19 +44,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.openmoney.app.R
 import io.openmoney.app.core.money.CurrencyCatalog
 import io.openmoney.app.core.money.CurrencyInfo
@@ -74,12 +77,13 @@ import io.openmoney.app.data.repository.TransactionWithDetails
 import io.openmoney.app.ui.components.PeriodSelectorBar
 import io.openmoney.app.ui.theme.IconsCatalog
 import io.openmoney.app.ui.theme.LocalFinanceColors
+import java.math.BigInteger
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
+import java.time.temporal.WeekFields
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,13 +105,23 @@ fun TransactionsScreen(
     onConfirmRecurring: (Long) -> Unit,
     onSkipRecurring: (Long) -> Unit
 ) {
-    val financeColors = LocalFinanceColors.current
-    var showCalendarMode by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var filterAccountId by remember { mutableStateOf<Long?>(null) }
-    var filterType by remember { mutableStateOf<TransactionType?>(null) }
-    var filterTagId by remember { mutableStateOf<Long?>(null) }
-    var selectedCalendarDate by remember(period) { mutableStateOf<LocalDate?>(null) }
+    val locale = LocalConfiguration.current.locales[0]
+    var showCalendarMode by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var filterAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var filterTypeName by rememberSaveable { mutableStateOf<String?>(null) }
+    val filterType = remember(filterTypeName) {
+        filterTypeName?.let { name -> TransactionType.entries.firstOrNull { it.name == name } }
+    }
+    var filterTagId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedCalendarDateIso by rememberSaveable(period.type, period.startDate.toString(), period.endDate.toString()) {
+        mutableStateOf<String?>(null)
+    }
+    val selectedCalendarDate = remember(selectedCalendarDateIso) {
+        selectedCalendarDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    }
+    // Synchronously lock pending recurring rule buttons after a tap until the rule leaves pending state
+    val busyRuleIds = remember { mutableStateMapOf<Long, Boolean>() }
 
     val catById = remember(categories) { categories.associateBy { it.id } }
     val startMillis = period.startEpochMillis()
@@ -158,12 +172,33 @@ fun TransactionsScreen(
             .toSortedMap(compareByDescending { it })
     }
 
+    // Derive a valid calendar month even for ALL (never show January 1970!), YEAR, or custom payday cycles
+    val calendarMonth = remember(period, periodTxs) {
+        when (period.type) {
+            PeriodType.ALL -> {
+                val latestDate = periodTxs.maxOfOrNull { PeriodCalculator.epochMillisToLocalDate(it.transaction.timestamp) }
+                    ?: LocalDate.now()
+                YearMonth.from(latestDate)
+            }
+            PeriodType.YEAR -> {
+                val today = LocalDate.now()
+                if (today.year == period.startDate.year) YearMonth.from(today)
+                else YearMonth.of(period.startDate.year, 1)
+            }
+            else -> {
+                val today = LocalDate.now()
+                if (!today.isBefore(period.startDate) && !today.isAfter(period.endDate)) YearMonth.from(today)
+                else YearMonth.from(period.endDate)
+            }
+        }
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
+        item(key = "period_bar") {
             PeriodSelectorBar(
                 period = period,
                 onPrevious = onPreviousPeriod,
@@ -172,8 +207,7 @@ fun TransactionsScreen(
             )
         }
 
-        // List / Calendar toggle + Search
-        item {
+        item(key = "search_and_mode") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -214,14 +248,13 @@ fun TransactionsScreen(
             }
         }
 
-        // Quick Filter Chips (Type, Account, Tag)
-        item {
+        item(key = "filter_chips") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item {
+                item(key = "f_all") {
                     FilterChip(
                         selected = filterType == null && filterAccountId == null && filterTagId == null,
                         onClick = {
-                            filterType = null
+                            filterTypeName = null
                             filterAccountId = null
                             filterTagId = null
                         },
@@ -233,10 +266,10 @@ fun TransactionsScreen(
                     TransactionType.INCOME to R.string.income,
                     TransactionType.TRANSFER to R.string.transfer
                 ).forEach { (type, res) ->
-                    item {
+                    item(key = "f_type_${type.name}") {
                         FilterChip(
                             selected = filterType == type,
-                            onClick = { filterType = if (filterType == type) null else type },
+                            onClick = { filterTypeName = if (filterType == type) null else type.name },
                             label = { Text(stringResource(res)) }
                         )
                     }
@@ -258,9 +291,8 @@ fun TransactionsScreen(
             }
         }
 
-        // Pending recurring transaction confirmations banner
         if (pendingRules.isNotEmpty()) {
-            item {
+            item(key = "pending_rules") {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -280,23 +312,45 @@ fun TransactionsScreen(
                         }
                         pendingRules.forEach { rule ->
                             val curr = CurrencyCatalog.find(rule.currencyCode, customCurrencies)
+                            val isRuleBusy = busyRuleIds[rule.id] == true
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(rule.title, fontWeight = FontWeight.Medium)
                                     Text(
-                                        MoneyMath.format(rule.amountMinor, curr, privacyHidden = privacyMode),
+                                        rule.title,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        MoneyMath.formatBidi(rule.amountMinor, curr, privacyHidden = privacyMode, locale = locale),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
                                 Row {
-                                    TextButton(onClick = { onSkipRecurring(rule.id) }) {
+                                    TextButton(
+                                        enabled = !isRuleBusy,
+                                        onClick = {
+                                            if (!isRuleBusy) {
+                                                busyRuleIds[rule.id] = true
+                                                onSkipRecurring(rule.id)
+                                            }
+                                        }
+                                    ) {
                                         Text(stringResource(R.string.skip))
                                     }
-                                    TextButton(onClick = { onConfirmRecurring(rule.id) }) {
+                                    TextButton(
+                                        enabled = !isRuleBusy,
+                                        onClick = {
+                                            if (!isRuleBusy) {
+                                                busyRuleIds[rule.id] = true
+                                                onConfirmRecurring(rule.id)
+                                            }
+                                        }
+                                    ) {
                                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(stringResource(R.string.confirm_now))
                                     }
@@ -308,25 +362,22 @@ fun TransactionsScreen(
             }
         }
 
-        // Toggleable Monthly Calendar Grid (XPENC & Minus feature!)
         if (showCalendarMode) {
-            item {
-                val month = YearMonth.from(period.startDate)
+            item(key = "calendar_grid") {
                 TransactionCalendarGrid(
-                    yearMonth = month,
+                    yearMonth = calendarMonth,
                     transactions = periodTxs,
                     recurringRules = recurringRules.filter { it.isActive },
                     selectedDate = selectedCalendarDate,
                     onSelectDate = { d ->
-                        selectedCalendarDate = if (selectedCalendarDate == d) null else d
+                        selectedCalendarDateIso = if (selectedCalendarDate == d) null else d.toString()
                     }
                 )
             }
         }
 
-        // Empty state
         if (groupedByDate.isEmpty()) {
-            item {
+            item(key = "empty_state") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -374,6 +425,12 @@ private fun TransactionCalendarGrid(
     onSelectDate: (LocalDate) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val locale = LocalConfiguration.current.locales[0]
+    val firstDayOfWeek = remember(locale) { WeekFields.of(locale).firstDayOfWeek }
+    val orderedDays = remember(firstDayOfWeek) {
+        (0..6).map { offset -> firstDayOfWeek.plus(offset.toLong()) }
+    }
+
     val txByDate = remember(transactions) {
         transactions.groupBy { PeriodCalculator.epochMillisToLocalDate(it.transaction.timestamp) }
     }
@@ -385,11 +442,13 @@ private fun TransactionCalendarGrid(
     }
 
     val firstOfMonth = yearMonth.atDay(1)
-    val leadingBlanks = (firstOfMonth.dayOfWeek.value - 1) // Monday = 0
+    val leadingBlanks = (firstOfMonth.dayOfWeek.value - firstDayOfWeek.value + 7) % 7
     val daysInMonth = yearMonth.lengthOfMonth()
     val totalCells = leadingBlanks + daysInMonth
     val rows = (totalCells + 6) / 7
-    val locale = Locale.getDefault()
+    val monthHeader = remember(yearMonth, locale) {
+        yearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+    }
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -397,8 +456,15 @@ private fun TransactionCalendarGrid(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = monthHeader,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
             Row(modifier = Modifier.fillMaxWidth()) {
-                DayOfWeek.entries.forEach { dow ->
+                orderedDays.forEach { dow ->
                     val dayHeader = if (locale.language == "ar") {
                         dow.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
                     } else {
@@ -487,11 +553,12 @@ private fun DayHeaderRow(
     baseCurrency: CurrencyInfo,
     privacyMode: Boolean
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     val today = LocalDate.now()
     val label = when (date) {
         today -> stringResource(R.string.today)
         today.minusDays(1) -> stringResource(R.string.yesterday)
-        else -> date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy"))
+        else -> date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", locale))
     }
     val cashFlowTxs = transactions.filter {
         it.transaction.type == TransactionType.INCOME || it.transaction.type == TransactionType.EXPENSE
@@ -499,20 +566,26 @@ private fun DayHeaderRow(
     val distinctCurrencies = cashFlowTxs.map { it.transaction.currencyCode.uppercase() }.distinct()
     val (displayCurrency, dayNet) = if (distinctCurrencies.size == 1) {
         val singleCurr = CurrencyCatalog.find(distinctCurrencies.first(), customCurrencies)
-        val rawSum = cashFlowTxs.sumOf {
-            if (it.transaction.type == TransactionType.INCOME) it.transaction.amountMinor else -it.transaction.amountMinor
+        var rawSum = BigInteger.ZERO
+        for (item in cashFlowTxs) {
+            val amt = BigInteger.valueOf(item.transaction.amountMinor)
+            rawSum = if (item.transaction.type == TransactionType.INCOME) rawSum.add(amt) else rawSum.subtract(amt)
         }
-        singleCurr to rawSum
+        val clamped = rawSum.coerceIn(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Long.MAX_VALUE)).toLong()
+        singleCurr to clamped
     } else {
-        var baseSum = 0L
+        var baseSum = BigInteger.ZERO
         for (item in cashFlowTxs) {
             val src = CurrencyCatalog.find(item.transaction.currencyCode, customCurrencies)
             val rate = MoneyMath.resolveRateOrNull(src.code, baseCurrency.code, exchangeRates, baseCurrency.code)
                 ?: continue
-            val converted = MoneyMath.convert(item.transaction.amountMinor, src.decimals, baseCurrency.decimals, rate)
-            baseSum += if (item.transaction.type == TransactionType.INCOME) converted else -converted
+            val converted = MoneyMath.convertOrNull(item.transaction.amountMinor, src.decimals, baseCurrency.decimals, rate)
+                ?: continue
+            val amt = BigInteger.valueOf(converted)
+            baseSum = if (item.transaction.type == TransactionType.INCOME) baseSum.add(amt) else baseSum.subtract(amt)
         }
-        baseCurrency to baseSum
+        val clamped = baseSum.coerceIn(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Long.MAX_VALUE)).toLong()
+        baseCurrency to clamped
     }
 
     Row(
@@ -526,11 +599,14 @@ private fun DayHeaderRow(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         if (dayNet != 0L) {
             Text(
-                text = MoneyMath.format(dayNet, displayCurrency, showSign = true, privacyHidden = privacyMode),
+                text = MoneyMath.formatBidi(dayNet, displayCurrency, showSign = true, privacyHidden = privacyMode, locale = locale),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -546,17 +622,21 @@ private fun TransactionRowCard(
     onClick: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val locale = LocalConfiguration.current.locales[0]
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tx = item.transaction
     val curr = CurrencyCatalog.find(tx.currencyCode, customCurrencies)
 
     val title = when {
         tx.isSplit -> stringResource(R.string.split_transaction)
-        tx.type == TransactionType.TRANSFER ->
-            "${item.account?.name ?: "?"} → ${item.toAccount?.name ?: "?"}"
+        tx.type == TransactionType.TRANSFER -> {
+            val arrow = if (isRtl) "←" else "→"
+            "${item.account?.name ?: "?"} $arrow ${item.toAccount?.name ?: "?"}"
+        }
         tx.type == TransactionType.ADJUSTMENT -> stringResource(R.string.adjustment)
         tx.type == TransactionType.DEBT_OUT -> stringResource(R.string.debt_lent)
         tx.type == TransactionType.DEBT_IN -> stringResource(R.string.debt_borrowed)
-        else -> item.category?.name ?: stringResource(R.string.expense)
+        else -> item.category?.name ?: stringResource(R.string.uncategorized)
     }
 
     val subtitleParts = buildList {
@@ -583,7 +663,7 @@ private fun TransactionRowCard(
     }
 
     val signedMinor = when (tx.type) {
-        TransactionType.EXPENSE, TransactionType.DEBT_OUT -> -tx.amountMinor
+        TransactionType.EXPENSE, TransactionType.DEBT_OUT -> MoneyMath.safeNegate(tx.amountMinor)
         TransactionType.INCOME, TransactionType.DEBT_IN -> tx.amountMinor
         else -> tx.amountMinor
     }
@@ -621,11 +701,18 @@ private fun TransactionRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     if (tx.receiptPath != null) {
                         Icon(
                             Icons.Rounded.AttachFile,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.receipt_photo),
                             modifier = Modifier.size(14.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -642,11 +729,12 @@ private fun TransactionRowCard(
                 }
             }
             Text(
-                text = MoneyMath.format(
+                text = MoneyMath.formatBidi(
                     minorUnits = signedMinor,
                     currency = curr,
                     showSign = tx.type == TransactionType.INCOME || tx.type == TransactionType.ADJUSTMENT,
-                    privacyHidden = privacyMode
+                    privacyHidden = privacyMode,
+                    locale = locale
                 ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,

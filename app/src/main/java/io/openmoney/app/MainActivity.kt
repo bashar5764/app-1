@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private val quickActionState = mutableStateOf<TransactionType?>(null)
     private val backgroundLockEpoch = mutableIntStateOf(0)
     private var wentToBackground = false
+    private var suppressNextBackgroundLock = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -40,7 +41,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntentAction(intent)
+        if (savedInstanceState == null) {
+            handleIntentAction(intent)
+        }
 
         val container = (application as OpenMoneyApp).container
 
@@ -77,8 +80,12 @@ class MainActivity : AppCompatActivity() {
                         backgroundLockEpoch = backgroundLockEpoch.intValue,
                         onConsumeQuickAction = { quickActionState.value = null },
                         onApplyLanguage = { tag -> applyAppLanguage(tag) },
-                        onRequestBiometricUnlock = { onSuccess -> launchBiometricPrompt(onSuccess) },
-                        onRequestNotificationPermission = { requestNotificationPermissionIfNeeded() }
+                        onSuppressNextBackgroundLock = { suppressNextBackgroundLock = true },
+                        onRequestBiometricUnlock = { onSuccess, onError -> launchBiometricPrompt(onSuccess, onError) },
+                        onRequestNotificationPermission = {
+                            suppressNextBackgroundLock = true
+                            requestNotificationPermissionIfNeeded()
+                        }
                     )
                 }
             }
@@ -88,12 +95,17 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            wentToBackground = true
+            if (suppressNextBackgroundLock) {
+                suppressNextBackgroundLock = false
+            } else {
+                wentToBackground = true
+            }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        suppressNextBackgroundLock = false
         if (wentToBackground) {
             wentToBackground = false
             backgroundLockEpoch.intValue++
@@ -134,20 +146,33 @@ class MainActivity : AppCompatActivity() {
         AppCompatDelegate.setApplicationLocales(localeList)
     }
 
-    private fun launchBiometricPrompt(onSuccess: () -> Unit) {
+    private fun launchBiometricPrompt(onSuccess: () -> Unit, onError: (String) -> Unit) {
         val biometricManager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.BIOMETRIC_WEAK
         if (biometricManager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onError(getString(R.string.biometric_unavailable))
             return
         }
+        suppressNextBackgroundLock = true
         val executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(
             this,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    suppressNextBackgroundLock = false
                     onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    suppressNextBackgroundLock = false
+                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        onError(errString.toString().ifBlank { getString(R.string.biometric_unavailable) })
+                    }
                 }
             }
         )

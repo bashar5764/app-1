@@ -22,7 +22,6 @@
     <string name="save">حفظ</string>
     <string name="cancel">إلغاء</string>
     <string name="delete">حذف</string>
-    <string name="edit">تعديل</string>
     <string name="add">إضافة</string>
     <string name="done">تم</string>
     <string name="close">إغلاق</string>
@@ -31,7 +30,6 @@
     <string name="next">التالي</string>
     <string name="back">رجوع</string>
     <string name="search">بحث</string>
-    <string name="filter">تصفية</string>
     <string name="clear">مسح</string>
     <string name="settings">الإعدادات</string>
     <string name="all">الكل</string>
@@ -45,6 +43,9 @@
     <string name="name">الاسم</string>
     <string name="today">اليوم</string>
     <string name="yesterday">أمس</string>
+    <string name="decrease">إنقاص</string>
+    <string name="increase">زيادة</string>
+    <string name="action_failed">تعذّر تنفيذ الإجراء: %1$s</string>
 
     <!-- Transaction Types -->
     <string name="expense">مصروف</string>
@@ -58,15 +59,14 @@
     <string name="receipt_photo">صورة الإيصال</string>
     <string name="attach_receipt">إرفاق إيصال</string>
     <string name="remove_receipt">إزالة الإيصال</string>
-    <string name="tags">الوسوم</string>
     <string name="add_tag">إضافة وسم</string>
     <string name="subcategory">فئة فرعية</string>
-    <string name="exchange_rate">سعر الصرف</string>
     <string name="destination_amount">المبلغ المستلم</string>
+    <string name="uncategorized">غير مصنّف</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">مرحباً بك في OpenMoney</string>
-    <string name="onboarding_subtitle">مدير مالي مجاني ومفتوح المصدر يعمل بالكامل بدون إنترنت. بدون تتبع وبدون صلاحية إنترنت.</string>
+    <string name="onboarding_subtitle" formatted="false">مدير مالي مجاني ومفتوح المصدر يعمل بالكامل بدون إنترنت. بدون تتبع وبدون صلاحية إنترنت.</string>
     <string name="onboarding_step1_title">اختر عملتك الأساسية</string>
     <string name="onboarding_step2_title">كيف تفضل أن تبدأ؟</string>
     <string name="onboarding_starter_pack">البدء بحسابات وفئات افتراضية</string>
@@ -77,11 +77,14 @@
     <string name="onboarding_import_1money_desc">انقل حساباتك وفئاتك ومعاملاتك السابقة مباشرةً من ملف تصدير 1Money.</string>
 
     <!-- Accounts & Debts -->
-    <string name="total_balance">إجمالي الرصيد</string>
     <string name="net_worth">صافي الثروة</string>
     <string name="regular_accounts">الحسابات</string>
     <string name="savings_goals">أهداف الادخار</string>
     <string name="credit_cards">بطاقات الائتمان</string>
+    <string name="archived_accounts">الحسابات المؤرشفة</string>
+    <string name="show_archived">إظهار المؤرشفة</string>
+    <string name="hide_archived">إخفاء المؤرشفة</string>
+    <string name="unarchive_account">إلغاء الأرشفة</string>
     <string name="debts_and_people">الديون والأشخاص</string>
     <string name="add_account">إضافة حساب</string>
     <string name="edit_account">تعديل حساب</string>
@@ -94,20 +97,29 @@
     <string name="target_goal">الهدف المستهدف</string>
     <string name="credit_limit">الحد الائتماني</string>
     <string name="due_day_of_month">يوم الاستحقاق الشهري (1–31)</string>
+    <string name="due_day_badge">يوم الاستحقاق %1$d</string>
+    <string name="excluded_badge">مستثنى</string>
     <string name="exclude_from_total">استثناء من إجمالي الرصيد</string>
     <string name="archive_account">أرشفة الحساب</string>
     <string name="they_owe_me">لي عندهم</string>
     <string name="i_owe">عليّ لهم</string>
     <string name="settled">مسدّد</string>
     <string name="add_person">إضافة شخص</string>
-    <string name="record_debt_entry">تسجيل قرض / سداد</string>
     <string name="move_account_money">تحريك مبلغ فعلي من/إلى حساب</string>
     <string name="note_only_iou">ملاحظة فقط (دون تعديل رصيد الحساب)</string>
-    <string name="per_currency_breakdown">حسب العملة</string>
     <string name="from_account">من حساب</string>
     <string name="to_account">إلى حساب</string>
-    <string name="select_account">اختر الحساب</string>
-    <string name="repayment">سداد</string>
+    <string name="toggle_privacy_hint">اضغط لتبديل وضع الخصوصية</string>
+    <string name="privacy_hidden">مخفي</string>
+    <string name="privacy_visible">ظاهر</string>
+    <plurals name="entries_count">
+        <item quantity="zero">لا توجد قيود</item>
+        <item quantity="one">قيد واحد</item>
+        <item quantity="two">قيدان</item>
+        <item quantity="few">%1$d قيود</item>
+        <item quantity="many">%1$d قيداً</item>
+        <item quantity="other">%1$d قيد</item>
+    </plurals>
 
     <!-- Categories -->
     <string name="expenses_mode">المصاريف</string>
@@ -116,14 +128,12 @@
     <string name="edit_category">تعديل الفئة</string>
     <string name="add_subcategory">إضافة فئة فرعية</string>
     <string name="tap_category_hint">اضغط على أي فئة للتسجيل بلمسة واحدة</string>
-    <string name="manage_categories">إدارة الفئات</string>
 
     <!-- Transactions & Calendar -->
     <string name="list_view">قائمة</string>
     <string name="calendar_view">تقويم</string>
     <string name="search_transactions">ابحث في الملاحظات والفئات والوسوم…</string>
     <string name="no_transactions">لا توجد معاملات في هذه الفترة</string>
-    <string name="upcoming_scheduled">الدفعات المجدولة القادمة</string>
     <string name="confirm_now">تسجيل الآن</string>
 
     <!-- Periods -->
@@ -133,23 +143,32 @@
     <string name="period_month">شهر</string>
     <string name="period_year">سنة</string>
     <string name="period_all">الكل</string>
-    <string name="period_custom">مخصص</string>
 
     <!-- Budget -->
     <string name="overall_budget">الميزانية العامة</string>
     <string name="category_budgets">ميزانيات الفئات</string>
     <string name="add_budget">إضافة ميزانية</string>
     <string name="edit_budget">تعديل الميزانية</string>
+    <string name="budget_name_label">اسم الميزانية</string>
     <string name="budget_limit">حد الميزانية</string>
     <string name="spent">المصروف</string>
     <string name="remaining">المتبقي</string>
     <string name="over_budget">تجاوز الميزانية</string>
     <string name="safe_to_spend_today">المتاح للصرف اليوم</string>
-    <string name="days_left_fmt">متبقي %1$d يوم</string>
+    <plurals name="days_left_fmt">
+        <item quantity="zero">لا توجد أيام متبقية</item>
+        <item quantity="one">يوم واحد متبقٍ</item>
+        <item quantity="two">يومان متبقيان</item>
+        <item quantity="few">%1$d أيام متبقية</item>
+        <item quantity="many">%1$d يوماً متبقياً</item>
+        <item quantity="other">%1$d يوم متبقٍ</item>
+    </plurals>
     <string name="rollover_enabled">ترحيل الفائض أو العجز للفترة التالية</string>
     <string name="budget_period_type">دورة الميزانية</string>
     <string name="budget_warning_near">اقتراب من حد الميزانية</string>
     <string name="budget_warning_over">تم تجاوز الميزانية</string>
+    <string name="budget_empty_hint" formatted="false">أنشئ ميزانية عامة لإظهار المبلغ المتاح للصرف اليوم، أو أضف حدوداً للفئات مع الترحيل وتنبيهات 80%/100%.</string>
+    <string name="overall_budget_overwrite_hint">سيؤدي الحفظ إلى استبدال الميزانية العامة النشطة الحالية.</string>
 
     <!-- Overview -->
     <string name="cashflow">التدفق النقدي</string>
@@ -158,9 +177,15 @@
     <string name="income_by_category">الدخل حسب الفئة</string>
     <string name="income_vs_expense">مقارنة الدخل والمصاريف</string>
     <string name="net_worth_trend">تطور صافي الثروة</string>
-    <string name="account_breakdown">توزيع الحسابات</string>
     <string name="export_pdf_report">تصدير تقرير PDF</string>
+    <string name="share_pdf_title">مشاركة تقرير PDF</string>
     <string name="subcategory_breakdown">تفصيل الفئات الفرعية</string>
+    <string name="pdf_title">OpenMoney — التقرير المالي</string>
+    <string name="pdf_period">الفترة</string>
+    <string name="pdf_generated">تاريخ الإنشاء</string>
+    <string name="pdf_summary">الملخص</string>
+    <string name="pdf_split_label">مقسّمة</string>
+    <string name="pdf_truncated_fmt">… تم اقتصار التقرير (الحد: %1$d)</string>
 
     <!-- Recurring -->
     <string name="recurring_transactions">المعاملات المتكررة والمجدولة</string>
@@ -173,8 +198,17 @@
     <string name="freq_yearly">سنوي</string>
     <string name="auto_post">تسجيل تلقائي عند الاستحقاق</string>
     <string name="remind_to_confirm">تذكيري للتأكيد</string>
-    <string name="next_due">الاستحقاق القادم</string>
     <string name="pending_confirmations">بانتظار التأكيد</string>
+    <string name="mode_auto">تلقائي</string>
+    <string name="mode_remind">تذكير</string>
+    <plurals name="rules_count">
+        <item quantity="zero">لا توجد قواعد</item>
+        <item quantity="one">قاعدة واحدة</item>
+        <item quantity="two">قاعدتان</item>
+        <item quantity="few">%1$d قواعد</item>
+        <item quantity="many">%1$d قاعدة</item>
+        <item quantity="other">%1$d قاعدة</item>
+    </plurals>
 
     <!-- Settings, Security & Backup -->
     <string name="section_appearance">المظهر واللغة</string>
@@ -194,16 +228,28 @@
     <string name="exchange_rates">أسعار الصرف اليدوية</string>
     <string name="custom_currencies">عملات مخصصة</string>
     <string name="month_start_day">يوم بداية الشهر المالي (يوم الراتب)</string>
+    <plurals name="decimals_count">
+        <item quantity="zero">بدون كسور</item>
+        <item quantity="one">خانة عشرية واحدة</item>
+        <item quantity="two">خانتان عشريتان</item>
+        <item quantity="few">%1$d خانات عشرية</item>
+        <item quantity="many">%1$d خانة عشرية</item>
+        <item quantity="other">%1$d خانة عشرية</item>
+    </plurals>
 
     <string name="section_security">الأمان والخصوصية</string>
     <string name="app_lock_pin">قفل التطبيق برمز PIN</string>
     <string name="set_pin">تعيين / تغيير الرمز</string>
     <string name="remove_pin">إزالة الرمز</string>
+    <string name="current_pin">الرمز الحالي</string>
+    <string name="new_pin">رمز جديد (4–6 أرقام)</string>
     <string name="biometric_unlock">الفتح بالبصمة / المقاييس الحيوية</string>
+    <string name="biometric_unavailable">المصادقة الحيوية غير متاحة على هذا الجهاز</string>
     <string name="privacy_mode">وضع الخصوصية (إخفاء المبالغ)</string>
     <string name="screen_security">منع لقطات الشاشة وإخفاء المعاينة</string>
     <string name="enter_pin">أدخل رمز PIN</string>
     <string name="wrong_pin">رمز PIN غير صحيح</string>
+    <string name="pin_lockout_fmt">محاولات كثيرة جداً. أعد المحاولة خلال %1$d ث</string>
     <string name="unlock_with_biometrics">الفتح بالبصمة</string>
 
     <string name="section_data">النسخ الاحتياطي والترحيل وسلامة البيانات</string>
@@ -216,7 +262,10 @@
     <string name="import_csv">استيراد ملف OpenMoney CSV</string>
     <string name="import_1money_csv">استيراد من تطبيق 1Money CSV</string>
     <string name="auto_backup_folder">مجلد النسخ الاحتياطي التلقائي</string>
+    <string name="auto_backup_active_fmt">مفعّل (حفظ آخر %1$d)</string>
+    <string name="auto_backup_not_set">غير محدّد</string>
     <string name="auto_backup_retention">الاحتفاظ بآخر N نسخة تلقائية</string>
+    <string name="auto_backup_keep_fmt">حفظ %1$d</string>
     <string name="recalculate_balances">التحقق من الأرصدة وإصلاحها</string>
     <string name="recalculate_balances_desc">إعادة احتساب رصيد كل حساب بدقة من سجل المعاملات.</string>
     <string name="backup_password">كلمة مرور النسخة الاحتياطية</string>
@@ -225,6 +274,128 @@
     <string name="about_foss">مجاني ومفتوح المصدر بالكامل (GPL-3.0) • بدون صلاحية إنترنت</string>
     <string name="notif_channel_alerts">التنبيهات والتذكيرات المالية</string>
     <string name="notif_channel_alerts_desc">تذكيرات الدفعات المتكررة ومواعيد بطاقات الائتمان وتحذيرات الميزانية.</string>
+
+    <!-- Destructive Confirmation Dialogs -->
+    <string name="confirm_restore_title">استعادة النسخة الاحتياطية؟</string>
+    <string name="confirm_restore_message">سيؤدي ذلك إلى استبدال جميع الحسابات والفئات والمعاملات والميزانيات والديون والقواعد الحالية نهائياً ببيانات النسخة الاحتياطية.</string>
+    <string name="confirm_delete_account_title">حذف الحساب؟</string>
+    <string name="confirm_delete_account_message">سيؤدي حذف "%1$s" إلى حذف %2$s و%3$s وعكس التحويلات المرتبطة.</string>
+    <string name="confirm_delete_category_title">حذف الفئة؟</string>
+    <string name="confirm_delete_category_message">سيؤدي حذف "%1$s" إلى حذف %2$s و%3$s وإزالة ربط %4$s و%5$s.</string>
+    <string name="confirm_delete_person_title">حذف الشخص؟</string>
+    <string name="confirm_delete_person_message">سيؤدي حذف "%1$s" إلى حذف %2$s وعكس الحركات المالية المرتبطة.</string>
+    <string name="confirm_delete_generic_title">حذف العنصر؟</string>
+    <string name="confirm_delete_generic_message">هل تريد حذف "%1$s"؟ لا يمكن التراجع عن هذا الإجراء.</string>
+    <string name="confirm_remove_pin_title">إزالة رمز PIN؟</string>
+    <string name="confirm_remove_pin_message">سيُفتح تطبيق OpenMoney دون طلب رمز PIN أو بصمة.</string>
+
+    <!-- Count Plurals (6 Arabic CLDR forms) -->
+    <plurals name="accounts_count">
+        <item quantity="zero">لا حسابات</item>
+        <item quantity="one">حساب واحد</item>
+        <item quantity="two">حسابان</item>
+        <item quantity="few">%1$d حسابات</item>
+        <item quantity="many">%1$d حساباً</item>
+        <item quantity="other">%1$d حساب</item>
+    </plurals>
+    <plurals name="transactions_count">
+        <item quantity="zero">لا معاملات</item>
+        <item quantity="one">معاملة واحدة</item>
+        <item quantity="two">معاملتان</item>
+        <item quantity="few">%1$d معاملات</item>
+        <item quantity="many">%1$d معاملةً</item>
+        <item quantity="other">%1$d معاملة</item>
+    </plurals>
+    <plurals name="categories_count">
+        <item quantity="zero">لا فئات</item>
+        <item quantity="one">فئة واحدة</item>
+        <item quantity="two">فئتان</item>
+        <item quantity="few">%1$d فئات</item>
+        <item quantity="many">%1$d فئةً</item>
+        <item quantity="other">%1$d فئة</item>
+    </plurals>
+    <plurals name="subcategories_count">
+        <item quantity="zero">لا فئات فرعية</item>
+        <item quantity="one">فئة فرعية واحدة</item>
+        <item quantity="two">فئتان فرعيتان</item>
+        <item quantity="few">%1$d فئات فرعية</item>
+        <item quantity="many">%1$d فئةً فرعيةً</item>
+        <item quantity="other">%1$d فئة فرعية</item>
+    </plurals>
+    <plurals name="budgets_count">
+        <item quantity="zero">لا ميزانيات</item>
+        <item quantity="one">ميزانية واحدة</item>
+        <item quantity="two">ميزانيتان</item>
+        <item quantity="few">%1$d ميزانيات</item>
+        <item quantity="many">%1$d ميزانيةً</item>
+        <item quantity="other">%1$d ميزانية</item>
+    </plurals>
+    <plurals name="rows_count">
+        <item quantity="zero">لا صفوف</item>
+        <item quantity="one">صف واحد</item>
+        <item quantity="two">صفان</item>
+        <item quantity="few">%1$d صفوف</item>
+        <item quantity="many">%1$d صفاً</item>
+        <item quantity="other">%1$d صف</item>
+    </plurals>
+    <plurals name="duplicates_count">
+        <item quantity="zero">لا مكررات</item>
+        <item quantity="one">مكرر واحد</item>
+        <item quantity="two">مكرران</item>
+        <item quantity="few">%1$d مكررات</item>
+        <item quantity="many">%1$d مكرراً</item>
+        <item quantity="other">%1$d مكرر</item>
+    </plurals>
+    <plurals name="skipped_count">
+        <item quantity="zero">لا متخطّى</item>
+        <item quantity="one">صف متخطّى</item>
+        <item quantity="two">صفان متخطّيان</item>
+        <item quantity="few">%1$d متخطّاة</item>
+        <item quantity="many">%1$d متخطّى</item>
+        <item quantity="other">%1$d متخطّى</item>
+    </plurals>
+
+    <!-- Snackbars & Status Feedback -->
+    <string name="msg_pin_updated">تم تحديث رمز PIN</string>
+    <string name="msg_pin_removed">تمت إزالة رمز PIN</string>
+    <string name="msg_json_saved">تم حفظ نسخة JSON الاحتياطية</string>
+    <string name="msg_save_failed">تعذّر حفظ الملف</string>
+    <string name="msg_json_restored">تمت استعادة %1$s و%2$s</string>
+    <string name="msg_encrypted_saved">تم حفظ النسخة المشفّرة AES-256</string>
+    <plurals name="msg_encrypted_restored">
+        <item quantity="zero">تمت استعادة النسخة المشفّرة: لا معاملات</item>
+        <item quantity="one">تمت استعادة النسخة المشفّرة: معاملة واحدة</item>
+        <item quantity="two">تمت استعادة النسخة المشفّرة: معاملتان</item>
+        <item quantity="few">تمت استعادة النسخة المشفّرة: %1$d معاملات</item>
+        <item quantity="many">تمت استعادة النسخة المشفّرة: %1$d معاملةً</item>
+        <item quantity="other">تمت استعادة النسخة المشفّرة: %1$d معاملة</item>
+    </plurals>
+    <string name="msg_sqlite_saved">تم تصدير قاعدة بيانات SQLite</string>
+    <string name="msg_csv_exported">تم تصدير ملف CSV</string>
+    <string name="msg_csv_imported">تم استيراد %1$s (%2$s، %3$s)</string>
+    <string name="msg_1money_imported">استيراد 1Money: %1$s، %2$s، %3$s</string>
+    <plurals name="msg_balances_exact">
+        <item quantity="zero">لا توجد حسابات للتحقق منها</item>
+        <item quantity="one">تم التحقق من حساب واحد — جميع الأرصدة دقيقة</item>
+        <item quantity="two">تم التحقق من حسابين — جميع الأرصدة دقيقة</item>
+        <item quantity="few">تم التحقق من %1$d حسابات — جميع الأرصدة دقيقة</item>
+        <item quantity="many">تم التحقق من %1$d حساباً — جميع الأرصدة دقيقة</item>
+        <item quantity="other">تم التحقق من %1$d حساب — جميع الأرصدة دقيقة</item>
+    </plurals>
+    <string name="msg_balances_repaired">تم إصلاح %1$d من أصل %2$s</string>
+    <string name="msg_no_share_app">لا يوجد تطبيق متاح لفتح أو مشاركة PDF</string>
+    <string name="msg_auto_backup_perm_failed">تعذّر الاحتفاظ بصلاحية المجلد</string>
+    <string name="msg_debt_entry_failed">تعذّر تسجيل قيد الدين: %1$s</string>
+    <string name="msg_receipt_save_failed">تعذّر حفظ صورة الإيصال</string>
+    <string name="msg_backup_invalid_format">تنسيق ملف النسخة الاحتياطية غير صالح</string>
+    <string name="msg_backup_unsupported_version">إصدار النسخة الاحتياطية غير مدعوم</string>
+    <string name="msg_backup_corrupted">بيانات النسخة الاحتياطية تالفة أو غير متناسقة</string>
+    <string name="msg_backup_wrong_password">كلمة المرور غير صحيحة أو النسخة المشفّرة تالفة</string>
+    <string name="msg_backup_too_large">حجم ملف النسخة الاحتياطية يتجاوز الحد المسموح</string>
+    <string name="msg_csv_empty">ملف CSV فارغ</string>
+    <string name="msg_csv_invalid_header">صف العناوين في ملف CSV غير صالح أو غير معروف</string>
+    <string name="msg_csv_unclosed_quote">تنسيق علامات الاقتباس في CSV غير صحيح</string>
+    <string name="msg_csv_no_rows_imported">تعذّر استيراد أي معاملات من هذا الملف</string>
 
     <!-- Accessibility, validation & UI polish -->
     <string name="backspace">مسح</string>
@@ -240,8 +411,35 @@
     <string name="error_invalid_amount">أدخل مبلغاً صحيحاً أكبر من الصفر</string>
     <string name="error_divide_by_zero">لا يمكن القسمة على صفر</string>
     <string name="error_amount_overflow">المبلغ كبير جداً</string>
+    <string name="error_required_field">هذا الحقل مطلوب</string>
+    <string name="error_invalid_rate">أدخل سعر صرف موجباً بين عملتين مختلفتين</string>
+    <string name="error_invalid_pin">أدخل 4 إلى 6 أرقام إنجليزية (0–9)</string>
+    <string name="error_wrong_current_pin">الرمز الحالي غير صحيح</string>
+    <string name="error_empty_password">كلمة المرور مطلوبة</string>
+    <string name="error_invalid_number">أدخل رقماً صحيحاً</string>
+    <string name="error_invalid_due_day">أدخل يوماً بين 1 و31</string>
+    <string name="error_no_categories">لا توجد فئات متاحة لهذا النوع</string>
+    <string name="error_expression_incomplete">أكمل العملية الحسابية أو امسحها</string>
+    <string name="error_debt_account_locked">يجب الإبقاء على نفس عملة الحساب للقيد المرتبط بدين</string>
     <string name="missing_rate_warning">حدّد سعر الصرف في الإعدادات لـ: %1$s</string>
     <string name="edit_categories">تعديل</string>
     <string name="category">فئة</string>
     <string name="currency_locked_hint">لا يمكن تغيير العملة بعد وجود معاملات على الحساب</string>
+
+    <!-- Widgets & Worker Notifications -->
+    <string name="widget_action_expense">- مصروف</string>
+    <string name="widget_action_income">+ دخل</string>
+    <string name="widget_action_transfer">⇄ تحويل</string>
+    <string name="notif_recurring_due_text">العملية المجدولة %1$s (%2$s) مستحقة. اضغط للتأكيد.</string>
+    <string name="notif_card_due_today_title">فاتورة %1$s مستحقة اليوم</string>
+    <string name="notif_card_due_tomorrow_title">فاتورة %1$s مستحقة غداً</string>
+    <plurals name="notif_card_due_in_days_title">
+        <item quantity="zero">فاتورة %1$s مستحقة اليوم</item>
+        <item quantity="one">فاتورة %1$s مستحقة خلال يوم واحد</item>
+        <item quantity="two">فاتورة %1$s مستحقة خلال يومين</item>
+        <item quantity="few">فاتورة %1$s مستحقة خلال %2$d أيام</item>
+        <item quantity="many">فاتورة %1$s مستحقة خلال %2$d يوماً</item>
+        <item quantity="other">فاتورة %1$s مستحقة خلال %2$d يوم</item>
+    </plurals>
+    <string name="notif_card_due_text">الرصيد المستحق حالياً: %1$s</string>
 </resources>

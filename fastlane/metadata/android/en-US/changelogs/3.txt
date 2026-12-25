@@ -1,0 +1,9 @@
+OpenMoney v1.0.2 — QA & Stabilization Release
+
+- Hardened math, currency, calculator, and Room ledger integrity (overflow-safe BigInteger balance checks, API 26 compatibility fix for recalculateBalances, strict CSV/JSON/AES backup validation, debt-linked edit locks, and post-commit receipt cleanup).
+- Improved security & session locking (process-memory-only unlock state, persistent 5-attempt PIN lockout countdown, single biometric auto-prompt per lock session, ASCII PIN checks, background-lock suppression for SAF/biometrics, and URI-first encrypted backup flow).
+- Added destructive confirmation dialogs with impact counts, archived-accounts toggle, locked currency picker for accounts with transactions, split category picker dialog, double-click guards, and saveable state across rotation.
+- Completed strict lint cleanup (0 errors, 0 warnings) and migrated all count messages and confirmations to 6-form Arabic plurals with full RTL/bidi support.
+- Added Compose UI E2E tests and 5,000-tx / 2,000-row / 500-tx PDF / concurrency stress tests (77/77 passing).
+
+Upgrade note: CI release builds currently use an ephemeral debug signing key unless a release keystore secret is configured. If upgrading from v1.0.0 or v1.0.1 fails with a signature mismatch, export an OpenMoney backup first, uninstall the older APK, install v1.0.2, and restore your backup.

@@ -27,6 +27,8 @@ object CryptoBackup {
     private const val PBKDF2_ITERATIONS = 120_000
     private const val KEY_BITS = 256
 
+    const val ENVELOPE_OVERHEAD_BYTES = 4 + 1 + SALT_LEN + IV_LEN + (GCM_TAG_BITS / 8)
+
     fun encrypt(plaintext: ByteArray, password: String): ByteArray {
         require(password.isNotEmpty()) { "Backup password must not be empty" }
         val rng = SecureRandom()
@@ -54,7 +56,7 @@ object CryptoBackup {
     fun decrypt(payload: ByteArray, password: String): ByteArray {
         require(password.isNotEmpty()) { "Backup password must not be empty" }
         val headerLen = MAGIC.size + 1 + SALT_LEN + IV_LEN
-        require(payload.size > headerLen + 16) { "Invalid or corrupted encrypted backup" }
+        require(payload.size >= ENVELOPE_OVERHEAD_BYTES) { "Invalid or corrupted encrypted backup" }
 
         for (i in MAGIC.indices) {
             require(payload[i] == MAGIC[i]) { "Not an OpenMoney encrypted backup file" }
@@ -73,18 +75,29 @@ object CryptoBackup {
         return cipher.doFinal(ciphertext)
     }
 
+    fun hasEncryptedMagic(bytes: ByteArray): Boolean {
+        if (bytes.size < ENVELOPE_OVERHEAD_BYTES) return false
+        return MAGIC.indices.all { bytes[it] == MAGIC[it] }
+    }
+
     fun isEncryptedBackup(bytes: ByteArray): Boolean {
-        if (bytes.size < MAGIC.size + 1) return false
-        return MAGIC.indices.all { bytes[it] == MAGIC[it] } && bytes[MAGIC.size] == VERSION
+        if (!hasEncryptedMagic(bytes)) return false
+        return bytes[MAGIC.size] == VERSION
     }
 
     private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_BITS)
+        val chars = password.toCharArray()
+        val spec = PBEKeySpec(chars, salt, PBKDF2_ITERATIONS, KEY_BITS)
         val encoded = try {
             SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
+            chars.fill('\u0000')
         }
-        return SecretKeySpec(encoded, "AES")
+        return try {
+            SecretKeySpec(encoded, "AES")
+        } finally {
+            encoded.fill(0)
+        }
     }
 }

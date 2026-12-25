@@ -20,6 +20,20 @@ import io.openmoney.app.data.local.TransactionTagCrossRef
 import io.openmoney.app.data.local.TransactionType
 import kotlinx.serialization.Serializable
 
+enum class BackupError {
+    INVALID_FORMAT,
+    UNSUPPORTED_VERSION,
+    CORRUPTED_DATA,
+    WRONG_PASSWORD,
+    FILE_TOO_LARGE
+}
+
+class BackupRestoreException(
+    val errorCode: BackupError,
+    override val message: String,
+    cause: Throwable? = null
+) : IllegalArgumentException(message, cause)
+
 @Serializable
 data class BackupSnapshot(
     val schemaVersion: Int = 1,

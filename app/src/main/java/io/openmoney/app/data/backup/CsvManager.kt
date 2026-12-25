@@ -18,14 +18,26 @@ import io.openmoney.app.ui.theme.IconsCatalog
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.util.Locale
+
+enum class CsvImportError {
+    EMPTY_FILE,
+    INVALID_HEADER,
+    UNCLOSED_QUOTE
+}
 
 data class CsvImportSummary(
     val rowsImported: Int,
     val rowsSkipped: Int,
     val accountsCreated: Int,
-    val categoriesCreated: Int
+    val categoriesCreated: Int,
+    val duplicatesSkipped: Int = 0,
+    val errorCode: CsvImportError? = null,
+    val errorMessage: String? = null
 )
 
 /**
@@ -41,7 +53,7 @@ class CsvManager(
     private val db: OpenMoneyDatabase,
     private val ledger: LedgerRepository
 ) {
-    private val isoDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val isoDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
     suspend fun exportOpenMoneyCsv(customCurrencies: List<CurrencyInfo> = emptyList()): String {
         val accounts = db.accountDao().getAllAccounts().associateBy { it.id }
@@ -52,6 +64,8 @@ class CsvManager(
         val txs = db.transactionDao().getAllTransactions()
 
         val sb = StringBuilder()
+        // Prepend UTF-8 BOM so Microsoft Excel correctly detects UTF-8 (Arabic text)
+        sb.append('\uFEFF')
         sb.appendLine("Date,Type,Account,ToAccount,Category,Subcategory,Amount,Currency,ToAmount,ToCurrency,Tags,Note")
 
         for (tx in txs) {
@@ -77,20 +91,20 @@ class CsvManager(
                         .distinct()
                         .joinToString(" — ")
                     val cols = listOf(
-                        dateStr,
-                        tx.type.name,
-                        accName,
-                        toAccName,
-                        splitCatName,
-                        splitSubName,
-                        splitAmtStr,
-                        tx.currencyCode,
+                        escapeCsv(dateStr),
+                        escapeCsv(tx.type.name),
+                        escapeCsvText(accName),
+                        escapeCsvText(toAccName),
+                        escapeCsvText(splitCatName),
+                        escapeCsvText(splitSubName),
+                        escapeCsv(splitAmtStr),
+                        escapeCsvText(tx.currencyCode),
                         "",
                         "",
-                        tagStr,
-                        combinedNote
+                        escapeCsvText(tagStr),
+                        escapeCsvText(combinedNote)
                     )
-                    sb.appendLine(cols.joinToString(",") { escapeCsv(it) })
+                    sb.appendLine(cols.joinToString(","))
                 }
                 continue
             }
@@ -103,20 +117,20 @@ class CsvManager(
             } else ""
 
             val cols = listOf(
-                dateStr,
-                tx.type.name,
-                accName,
-                toAccName,
-                catName,
-                subName,
-                amountStr,
-                tx.currencyCode,
-                toAmountStr,
-                tx.toCurrencyCode.orEmpty(),
-                tagStr,
-                tx.note
+                escapeCsv(dateStr),
+                escapeCsv(tx.type.name),
+                escapeCsvText(accName),
+                escapeCsvText(toAccName),
+                escapeCsvText(catName),
+                escapeCsvText(subName),
+                escapeCsv(amountStr),
+                escapeCsvText(tx.currencyCode),
+                escapeCsv(toAmountStr),
+                escapeCsvText(tx.toCurrencyCode.orEmpty()),
+                escapeCsvText(tagStr),
+                escapeCsvText(tx.note)
             )
-            sb.appendLine(cols.joinToString(",") { escapeCsv(it) })
+            sb.appendLine(cols.joinToString(","))
         }
         return sb.toString()
     }
@@ -124,11 +138,18 @@ class CsvManager(
     suspend fun importCsvAutoDetect(
         csvText: String,
         defaultCurrency: String = "USD",
-        customCurrencies: List<CurrencyInfo> = emptyList()
+        customCurrencies: List<CurrencyInfo> = emptyList(),
+        skipDuplicates: Boolean = true
     ): CsvImportSummary {
-        val rows = parseCsv(csvText)
-        if (rows.size < 2) return CsvImportSummary(0, 0, 0, 0)
-        val header = rows.first().map { it.trim().lowercase() }
+        val rows = try {
+            parseCsvStrict(csvText)
+        } catch (e: IllegalArgumentException) {
+            return CsvImportSummary(0, 0, 0, 0, errorCode = CsvImportError.UNCLOSED_QUOTE, errorMessage = e.message)
+        }
+        if (rows.isEmpty() || rows.all { r -> r.all { it.isBlank() } }) {
+            return CsvImportSummary(0, 0, 0, 0, errorCode = CsvImportError.EMPTY_FILE, errorMessage = "CSV file is empty")
+        }
+        val header = rows.first().map { it.trim().lowercase(Locale.ROOT) }
         val is1Money = header.any {
             it == "from account" ||
                 it == "amount 2" ||
@@ -139,28 +160,36 @@ class CsvManager(
                 it == "المبلغ 2"
         }
         return if (is1Money) {
-            import1MoneyRows(rows, defaultCurrency, customCurrencies)
+            import1MoneyRows(rows, defaultCurrency, customCurrencies, skipDuplicates)
         } else {
-            importOpenMoneyRows(rows, defaultCurrency, customCurrencies)
+            importOpenMoneyRows(rows, defaultCurrency, customCurrencies, skipDuplicates)
         }
     }
 
     suspend fun import1MoneyCsv(
         csvText: String,
         defaultCurrency: String = "USD",
-        customCurrencies: List<CurrencyInfo> = emptyList()
+        customCurrencies: List<CurrencyInfo> = emptyList(),
+        skipDuplicates: Boolean = true
     ): CsvImportSummary {
-        val rows = parseCsv(csvText)
-        if (rows.size < 2) return CsvImportSummary(0, 0, 0, 0)
-        return import1MoneyRows(rows, defaultCurrency, customCurrencies)
+        val rows = try {
+            parseCsvStrict(csvText)
+        } catch (e: IllegalArgumentException) {
+            return CsvImportSummary(0, 0, 0, 0, errorCode = CsvImportError.UNCLOSED_QUOTE, errorMessage = e.message)
+        }
+        if (rows.isEmpty() || rows.all { r -> r.all { it.isBlank() } }) {
+            return CsvImportSummary(0, 0, 0, 0, errorCode = CsvImportError.EMPTY_FILE, errorMessage = "CSV file is empty")
+        }
+        return import1MoneyRows(rows, defaultCurrency, customCurrencies, skipDuplicates)
     }
 
     private suspend fun import1MoneyRows(
         rows: List<List<String>>,
         defaultCurrency: String,
-        customCurrencies: List<CurrencyInfo>
+        customCurrencies: List<CurrencyInfo>,
+        skipDuplicates: Boolean
     ): CsvImportSummary {
-        val header = rows.first().map { it.trim().lowercase() }
+        val header = rows.first().map { it.trim().lowercase(Locale.ROOT) }
         fun colIndex(vararg names: String): Int {
             for (n in names) {
                 val i = header.indexOf(n)
@@ -168,30 +197,39 @@ class CsvManager(
             }
             return -1
         }
+        fun List<String>.col(idx: Int): String = if (idx >= 0) getOrNull(idx).orEmpty() else ""
 
-        val iDate = colIndex("date", "дата", "التاريخ").takeIf { it >= 0 } ?: 0
-        val iType = colIndex("type", "тип", "النوع").takeIf { it >= 0 } ?: 1
-        val iFrom = colIndex("from account", "from", "со счета", "من حساب").takeIf { it >= 0 } ?: 2
-        val iTo = colIndex("to account", "to", "на счет", "إلى حساب").takeIf { it >= 0 } ?: 3
-        val iAmt = colIndex("amount", "сумма", "المبلغ").takeIf { it >= 0 } ?: 4
-        val iCurr = colIndex("currency", "валюта", "العملة").takeIf { it >= 0 } ?: 5
-        val iAmt2 = colIndex("amount 2", "сумма 2", "المبلغ 2").takeIf { it >= 0 } ?: 6
-        val iCurr2 = colIndex("currency 2", "валюта 2", "العملة 2").takeIf { it >= 0 } ?: 7
-        val iTags = colIndex("tags", "теги", "الوسوم").takeIf { it >= 0 } ?: 8
-        val iNotes = colIndex("notes", "note", "заметки", "ملاحظات").takeIf { it >= 0 } ?: 9
+        val iDate = colIndex("date", "дата", "التاريخ")
+        val iType = colIndex("type", "тип", "النوع")
+        val iFrom = colIndex("from account", "from", "со счета", "счет", "من حساب")
+        val iTo = colIndex("to account", "to", "на счет", "إلى حساب")
+        val iAmt = colIndex("amount", "сумма", "المبلغ")
+        if (iDate < 0 || iType < 0 || iAmt < 0 || (iFrom < 0 && iTo < 0)) {
+            return CsvImportSummary(
+                0, 0, 0, 0,
+                errorCode = CsvImportError.INVALID_HEADER,
+                errorMessage = "Unrecognized 1Money CSV header"
+            )
+        }
+        if (rows.size < 2) return CsvImportSummary(0, 0, 0, 0)
+
+        val iCurr = colIndex("currency", "валюта", "العملة")
+        val iAmt2 = colIndex("amount 2", "сумма 2", "المبلغ 2")
+        val iCurr2 = colIndex("currency 2", "валюта 2", "العملة 2")
+        val iTags = colIndex("tags", "теги", "الوسوم")
+        val iNotes = colIndex("notes", "note", "заметки", "ملاحظات")
 
         var imported = 0
         var skipped = 0
+        var duplicatesSkipped = 0
         var accountsCreated = 0
         var categoriesCreated = 0
 
         // Pre-scan expense/transfer account names in the CSV to detect reversed 1Money Income rows
         val knownAccountNamesInCsv = rows.drop(1).mapNotNull { r ->
-            val rt = r.getOrNull(iType).orEmpty().trim().lowercase()
-            if (rt.contains("expense") || rt.contains("расход") || rt.contains("مصروف") ||
-                rt.contains("transfer") || rt.contains("перевод") || rt.contains("تحويل")
-            ) {
-                r.getOrNull(iFrom)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val parsedType = parse1MoneyType(r.col(iType))
+            if (parsedType == TransactionType.EXPENSE || parsedType == TransactionType.TRANSFER) {
+                unescapeFormulaNeutralization(r.col(iFrom)).trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
             } else null
         }.toSet()
 
@@ -201,9 +239,37 @@ class CsvManager(
             val tagDao = db.tagDao()
             val txDao = db.transactionDao()
 
+            val existingFingerprints = if (skipDuplicates) {
+                val accById = accountDao.getAllAccounts().associateBy { it.id }
+                val catById = categoryDao.getAllCategories().associateBy { it.id }
+                txDao.getAllTransactions().groupingBy { tx ->
+                    fingerprint(
+                        timestamp = tx.timestamp,
+                        type = tx.type,
+                        accountName = accById[tx.accountId]?.name.orEmpty(),
+                        toAccountName = tx.toAccountId?.let { accById[it]?.name }.orEmpty(),
+                        amountMinor = tx.amountMinor,
+                        toAmountMinor = tx.toAmountMinor,
+                        currency = tx.currencyCode,
+                        toCurrency = tx.toCurrencyCode,
+                        note = tx.note,
+                        categoryName = tx.categoryId?.let { catById[it]?.name }.orEmpty(),
+                        subcategoryName = tx.subcategoryId?.let { catById[it]?.name }.orEmpty()
+                    )
+                }.eachCount().toMutableMap()
+            } else mutableMapOf()
+
+            suspend fun findExistingAccountName(rawName: String, currency: String): String {
+                val clean = rawName.trim().ifEmpty { "Cash" }
+                val targetCurr = currency.uppercase(Locale.ROOT).ifEmpty { defaultCurrency.uppercase(Locale.ROOT) }
+                accountDao.findByNameAndCurrency(clean, targetCurr)?.let { return it.name }
+                val sameNameOtherCurr = accountDao.findByName(clean)
+                return if (sameNameOtherCurr != null) "$clean ($targetCurr)" else clean
+            }
+
             suspend fun ensureAccount(name: String, currency: String): Long {
                 val clean = name.trim().ifEmpty { "Cash" }
-                val targetCurr = currency.uppercase().ifEmpty { defaultCurrency.uppercase() }
+                val targetCurr = currency.uppercase(Locale.ROOT).ifEmpty { defaultCurrency.uppercase(Locale.ROOT) }
                 accountDao.findByNameAndCurrency(clean, targetCurr)?.let { return it.id }
                 val sameNameOtherCurr = accountDao.findByName(clean)
                 val finalName = if (sameNameOtherCurr != null) "$clean ($targetCurr)" else clean
@@ -250,38 +316,53 @@ class CsvManager(
 
             for (row in rows.drop(1)) {
                 if (row.all { it.isBlank() }) continue
-                val rawDate = row.getOrNull(iDate).orEmpty().trim()
-                val rawType = row.getOrNull(iType).orEmpty().trim().lowercase()
-                val fromField = row.getOrNull(iFrom).orEmpty().trim()
-                val toField = row.getOrNull(iTo).orEmpty().trim()
-                val rawAmt = row.getOrNull(iAmt).orEmpty().trim()
-                val curr1 = row.getOrNull(iCurr).orEmpty().trim().uppercase().ifEmpty { defaultCurrency }
-                val rawAmt2 = row.getOrNull(iAmt2).orEmpty().trim()
-                val curr2 = row.getOrNull(iCurr2).orEmpty().trim().uppercase().ifEmpty { curr1 }
-                val rawTags = row.getOrNull(iTags).orEmpty().trim()
-                val notes = row.getOrNull(iNotes).orEmpty().trim()
+                val rawDate = row.col(iDate).trim()
+                val rawType = row.col(iType)
+                val fromField = unescapeFormulaNeutralization(row.col(iFrom)).trim()
+                val toField = unescapeFormulaNeutralization(row.col(iTo)).trim()
+                val rawAmt = row.col(iAmt).trim()
+                val curr1 = unescapeFormulaNeutralization(row.col(iCurr)).trim().uppercase(Locale.ROOT).ifEmpty { defaultCurrency.uppercase(Locale.ROOT) }
+                val rawAmt2 = row.col(iAmt2).trim()
+                val curr2 = unescapeFormulaNeutralization(row.col(iCurr2)).trim().uppercase(Locale.ROOT).ifEmpty { curr1 }
+                val rawTags = unescapeFormulaNeutralization(row.col(iTags)).trim()
+                val notes = unescapeFormulaNeutralization(row.col(iNotes))
 
                 val currInfo1 = CurrencyCatalog.find(curr1, customCurrencies)
                 val currInfo2 = CurrencyCatalog.find(curr2, customCurrencies)
-                val amtMinor = MoneyMath.parseToMinorUnits(rawAmt, currInfo1.decimals)?.let { kotlin.math.abs(it) }
+                val amtMinor = MoneyMath.parseToMinorUnits(rawAmt, currInfo1.decimals)
+                    ?.let { if (it == Long.MIN_VALUE) null else kotlin.math.abs(it) }
                 if (amtMinor == null || amtMinor <= 0L) {
                     skipped++
                     continue
                 }
-                val ts = parseFlexibleDateMillis(rawDate)
+                val ts = parseFlexibleDateMillisOrNull(rawDate)
+                if (ts == null) {
+                    skipped++
+                    continue
+                }
 
-                val txType = when {
-                    rawType.contains("transfer") || rawType.contains("перевод") || rawType.contains("تحويل") -> TransactionType.TRANSFER
-                    rawType.contains("income") || rawType.contains("доход") || rawType.contains("دخل") -> TransactionType.INCOME
-                    rawType.contains("expense") || rawType.contains("расход") || rawType.contains("مصروف") -> TransactionType.EXPENSE
-                    else -> {
-                        skipped++
-                        continue
-                    }
+                val txType = parse1MoneyType(rawType)
+                if (txType == null) {
+                    skipped++
+                    continue
                 }
 
                 val txEntity = when (txType) {
                     TransactionType.EXPENSE -> {
+                        val accResolvedName = findExistingAccountName(fromField, currInfo1.code)
+                        val (parsedParent, parsedSub) = splitCategoryAndSubcategory(toField)
+                        val catKey = parsedParent.ifEmpty { "Other" }
+                        val subKey = parsedSub.orEmpty()
+                        if (skipDuplicates) {
+                            val fp = fingerprint(ts, TransactionType.EXPENSE, accResolvedName, "", amtMinor, null, currInfo1.code, null, notes, catKey, subKey)
+                            val rem = existingFingerprints[fp] ?: 0
+                            if (rem > 0) {
+                                existingFingerprints[fp] = rem - 1
+                                duplicatesSkipped++
+                                skipped++
+                                continue
+                            }
+                        }
                         val accId = ensureAccount(fromField, currInfo1.code)
                         val (catId, subId) = ensureCategoryAndSub(toField, CategoryKind.EXPENSE)
                         TransactionEntity(
@@ -296,16 +377,32 @@ class CsvManager(
                         )
                     }
                     TransactionType.INCOME -> {
-                        // Standard 1Money: FROM=Account, TO=Category.
-                        // Older/reversed 1Money exports: FROM=Income Category (e.g. Salary), TO=Account (e.g. Bank).
-                        val fromIsKnownAcc = fromField.lowercase() in knownAccountNamesInCsv ||
-                            accountDao.findByName(fromField) != null
-                        val toIsKnownAcc = toField.lowercase() in knownAccountNamesInCsv ||
-                            accountDao.findByName(toField) != null
-                        val fromIsIncomeCat = categoryDao.findTopLevelByName(fromField, CategoryKind.INCOME) != null
+                        val fromIsKnownAcc = fromField.isNotEmpty() && (
+                            fromField.lowercase(Locale.ROOT) in knownAccountNamesInCsv ||
+                                accountDao.findByName(fromField) != null
+                            )
+                        val toIsKnownAcc = toField.isNotEmpty() && (
+                            toField.lowercase(Locale.ROOT) in knownAccountNamesInCsv ||
+                                accountDao.findByName(toField) != null
+                            )
+                        val fromIsIncomeCat = fromField.isNotEmpty() && categoryDao.findTopLevelByName(fromField, CategoryKind.INCOME) != null
                         val isReversed = !fromIsKnownAcc && (toIsKnownAcc || fromIsIncomeCat)
                         val accName = if (isReversed) toField else fromField
                         val catRaw = if (isReversed) fromField else toField
+                        val accResolvedName = findExistingAccountName(accName, currInfo1.code)
+                        val (parsedParent, parsedSub) = splitCategoryAndSubcategory(catRaw)
+                        val catKey = parsedParent.ifEmpty { "Income" }
+                        val subKey = parsedSub.orEmpty()
+                        if (skipDuplicates) {
+                            val fp = fingerprint(ts, TransactionType.INCOME, accResolvedName, "", amtMinor, null, currInfo1.code, null, notes, catKey, subKey)
+                            val rem = existingFingerprints[fp] ?: 0
+                            if (rem > 0) {
+                                existingFingerprints[fp] = rem - 1
+                                duplicatesSkipped++
+                                skipped++
+                                continue
+                            }
+                        }
                         val accId = ensureAccount(accName, currInfo1.code)
                         val (catId, subId) = ensureCategoryAndSub(catRaw, CategoryKind.INCOME)
                         TransactionEntity(
@@ -320,9 +417,45 @@ class CsvManager(
                         )
                     }
                     TransactionType.TRANSFER -> {
+                        if (fromField.isBlank() || toField.isBlank()) {
+                            skipped++
+                            continue
+                        }
+                        if (fromField.equals(toField, ignoreCase = true) && currInfo1.code == currInfo2.code) {
+                            skipped++
+                            continue
+                        }
+                        val amt2Minor = if (rawAmt2.isBlank()) {
+                            if (currInfo1.code != currInfo2.code) null else amtMinor
+                        } else {
+                            MoneyMath.parseToMinorUnits(rawAmt2, currInfo2.decimals)?.takeIf { it > 0L }
+                        }
+                        if (amt2Minor == null || amt2Minor <= 0L) {
+                            skipped++
+                            continue
+                        }
+                        val srcResolvedName = findExistingAccountName(fromField, currInfo1.code)
+                        val dstResolvedName = findExistingAccountName(toField, currInfo2.code)
+                        if (srcResolvedName.equals(dstResolvedName, ignoreCase = true) && currInfo1.code == currInfo2.code) {
+                            skipped++
+                            continue
+                        }
+                        if (skipDuplicates) {
+                            val fp = fingerprint(ts, TransactionType.TRANSFER, srcResolvedName, dstResolvedName, amtMinor, amt2Minor, currInfo1.code, currInfo2.code, notes)
+                            val rem = existingFingerprints[fp] ?: 0
+                            if (rem > 0) {
+                                existingFingerprints[fp] = rem - 1
+                                duplicatesSkipped++
+                                skipped++
+                                continue
+                            }
+                        }
                         val srcId = ensureAccount(fromField, currInfo1.code)
                         val dstId = ensureAccount(toField, currInfo2.code)
-                        val amt2Minor = MoneyMath.parseToMinorUnits(rawAmt2, currInfo2.decimals)?.let { kotlin.math.abs(it) } ?: amtMinor
+                        if (srcId == dstId) {
+                            skipped++
+                            continue
+                        }
                         TransactionEntity(
                             type = TransactionType.TRANSFER,
                             accountId = srcId,
@@ -351,35 +484,53 @@ class CsvManager(
                 }
                 imported++
             }
+
+            // Recalculate inside the same transaction for atomicity
+            ledger.recalculateBalancesInternal()
         }
 
-        ledger.recalculateBalances()
-        return CsvImportSummary(imported, skipped, accountsCreated, categoriesCreated)
+        return CsvImportSummary(
+            rowsImported = imported,
+            rowsSkipped = skipped,
+            accountsCreated = accountsCreated,
+            categoriesCreated = categoriesCreated,
+            duplicatesSkipped = duplicatesSkipped
+        )
     }
 
     private suspend fun importOpenMoneyRows(
         rows: List<List<String>>,
         defaultCurrency: String,
-        customCurrencies: List<CurrencyInfo>
+        customCurrencies: List<CurrencyInfo>,
+        skipDuplicates: Boolean
     ): CsvImportSummary {
-        val header = rows.first().map { it.trim().lowercase() }
-        fun idx(name: String, fallback: Int): Int = header.indexOf(name).takeIf { it >= 0 } ?: fallback
+        val header = rows.first().map { it.trim().lowercase(Locale.ROOT) }
+        val iDate = header.indexOf("date")
+        val iType = header.indexOf("type")
+        val iAcc = header.indexOf("account")
+        val iAmt = header.indexOf("amount")
+        if (iDate < 0 || iType < 0 || iAcc < 0 || iAmt < 0) {
+            return CsvImportSummary(
+                0, 0, 0, 0,
+                errorCode = CsvImportError.INVALID_HEADER,
+                errorMessage = "Unrecognized OpenMoney CSV header"
+            )
+        }
+        if (rows.size < 2) return CsvImportSummary(0, 0, 0, 0)
 
-        val iDate = idx("date", 0)
-        val iType = idx("type", 1)
-        val iAcc = idx("account", 2)
-        val iToAcc = idx("toaccount", 3)
-        val iCat = idx("category", 4)
-        val iSub = idx("subcategory", 5)
-        val iAmt = idx("amount", 6)
-        val iCurr = idx("currency", 7)
-        val iToAmt = idx("toamount", 8)
-        val iToCurr = idx("tocurrency", 9)
-        val iTags = idx("tags", 10)
-        val iNote = idx("note", 11)
+        fun optIdx(name: String): Int = header.indexOf(name)
+        val iToAcc = optIdx("toaccount")
+        val iCat = optIdx("category")
+        val iSub = optIdx("subcategory")
+        val iCurr = optIdx("currency")
+        val iToAmt = optIdx("toamount")
+        val iToCurr = optIdx("tocurrency")
+        val iTags = optIdx("tags")
+        val iNote = optIdx("note")
 
         var imported = 0
         var skipped = 0
+        var duplicatesSkipped = 0
         var accountsCreated = 0
         var categoriesCreated = 0
 
@@ -389,9 +540,37 @@ class CsvManager(
             val tagDao = db.tagDao()
             val txDao = db.transactionDao()
 
+            val existingFingerprints = if (skipDuplicates) {
+                val accById = accountDao.getAllAccounts().associateBy { it.id }
+                val catById = categoryDao.getAllCategories().associateBy { it.id }
+                txDao.getAllTransactions().groupingBy { tx ->
+                    fingerprint(
+                        timestamp = tx.timestamp,
+                        type = tx.type,
+                        accountName = accById[tx.accountId]?.name.orEmpty(),
+                        toAccountName = tx.toAccountId?.let { accById[it]?.name }.orEmpty(),
+                        amountMinor = tx.amountMinor,
+                        toAmountMinor = tx.toAmountMinor,
+                        currency = tx.currencyCode,
+                        toCurrency = tx.toCurrencyCode,
+                        note = tx.note,
+                        categoryName = tx.categoryId?.let { catById[it]?.name }.orEmpty(),
+                        subcategoryName = tx.subcategoryId?.let { catById[it]?.name }.orEmpty()
+                    )
+                }.eachCount().toMutableMap()
+            } else mutableMapOf()
+
+            suspend fun findExistingAccountName(rawName: String, currency: String): String {
+                val clean = rawName.trim().ifEmpty { "Cash" }
+                val targetCurr = currency.uppercase(Locale.ROOT).ifEmpty { defaultCurrency.uppercase(Locale.ROOT) }
+                accountDao.findByNameAndCurrency(clean, targetCurr)?.let { return it.name }
+                val sameNameOtherCurr = accountDao.findByName(clean)
+                return if (sameNameOtherCurr != null) "$clean ($targetCurr)" else clean
+            }
+
             suspend fun ensureAccount(name: String, currency: String): Long {
                 val clean = name.trim().ifEmpty { "Cash" }
-                val targetCurr = currency.uppercase().ifEmpty { defaultCurrency.uppercase() }
+                val targetCurr = currency.uppercase(Locale.ROOT).ifEmpty { defaultCurrency.uppercase(Locale.ROOT) }
                 accountDao.findByNameAndCurrency(clean, targetCurr)?.let { return it.id }
                 val sameNameOtherCurr = accountDao.findByName(clean)
                 val finalName = if (sameNameOtherCurr != null) "$clean ($targetCurr)" else clean
@@ -405,33 +584,113 @@ class CsvManager(
             for (row in rows.drop(1)) {
                 if (row.all { it.isBlank() }) continue
                 val type = runCatching {
-                    TransactionType.valueOf(row.getOrNull(iType).orEmpty().trim().uppercase())
+                    TransactionType.valueOf(row.getOrNull(iType).orEmpty().trim().uppercase(Locale.ROOT))
                 }.getOrNull()
-                if (type == null) {
+                if (type == null || type == TransactionType.DEBT_OUT || type == TransactionType.DEBT_IN) {
+                    // Debt entries require paired PersonEntryEntity rows; use full JSON/AES backup for debt migration
                     skipped++
                     continue
                 }
-                val curr = row.getOrNull(iCurr).orEmpty().trim().uppercase().ifEmpty { defaultCurrency }
+                val ts = parseFlexibleDateMillisOrNull(row.getOrNull(iDate).orEmpty())
+                if (ts == null) {
+                    skipped++
+                    continue
+                }
+                val curr = unescapeFormulaNeutralization(if (iCurr >= 0) row.getOrNull(iCurr).orEmpty() else "")
+                    .trim()
+                    .uppercase(Locale.ROOT)
+                    .ifEmpty { defaultCurrency.uppercase(Locale.ROOT) }
                 val currInfo = CurrencyCatalog.find(curr, customCurrencies)
                 val amtMinor = MoneyMath.parseToMinorUnits(row.getOrNull(iAmt).orEmpty(), currInfo.decimals)
-                if (amtMinor == null || (type != TransactionType.ADJUSTMENT && amtMinor <= 0L)) {
+                if (amtMinor == null ||
+                    (type == TransactionType.ADJUSTMENT && (amtMinor == 0L || amtMinor == Long.MIN_VALUE)) ||
+                    (type != TransactionType.ADJUSTMENT && amtMinor <= 0L)
+                ) {
                     skipped++
                     continue
                 }
-                val accId = ensureAccount(row.getOrNull(iAcc).orEmpty(), currInfo.code)
-                val toAccName = row.getOrNull(iToAcc).orEmpty().trim()
-                val toCurr = row.getOrNull(iToCurr).orEmpty().trim().uppercase().ifEmpty { currInfo.code }
+                val accName = unescapeFormulaNeutralization(row.getOrNull(iAcc).orEmpty()).trim()
+                val toAccName = unescapeFormulaNeutralization(if (iToAcc >= 0) row.getOrNull(iToAcc).orEmpty() else "").trim()
+                val toCurr = unescapeFormulaNeutralization(if (iToCurr >= 0) row.getOrNull(iToCurr).orEmpty() else "")
+                    .trim()
+                    .uppercase(Locale.ROOT)
+                    .ifEmpty { currInfo.code }
                 val toCurrInfo = CurrencyCatalog.find(toCurr, customCurrencies)
-                val toAccId = if (type == TransactionType.TRANSFER && toAccName.isNotEmpty()) {
-                    ensureAccount(toAccName, toCurrInfo.code)
-                } else null
+                val rawToAmt = if (iToAmt >= 0) row.getOrNull(iToAmt).orEmpty().trim() else ""
+
                 val toAmtMinor = if (type == TransactionType.TRANSFER) {
-                    MoneyMath.parseToMinorUnits(row.getOrNull(iToAmt).orEmpty(), toCurrInfo.decimals) ?: amtMinor
+                    if (accName.isEmpty() || toAccName.isEmpty()) {
+                        skipped++
+                        continue
+                    }
+                    if (accName.equals(toAccName, ignoreCase = true) && currInfo.code == toCurrInfo.code) {
+                        skipped++
+                        continue
+                    }
+                    val parsed = if (rawToAmt.isBlank()) {
+                        if (currInfo.code != toCurrInfo.code) null else amtMinor
+                    } else {
+                        MoneyMath.parseToMinorUnits(rawToAmt, toCurrInfo.decimals)?.takeIf { it > 0L }
+                    }
+                    if (parsed == null || parsed <= 0L) {
+                        skipped++
+                        continue
+                    }
+                    parsed
+                } else null
+
+                val note = unescapeFormulaNeutralization(if (iNote >= 0) row.getOrNull(iNote).orEmpty() else "")
+                val resolvedAccName = findExistingAccountName(accName, currInfo.code)
+                val resolvedToAccName = if (type == TransactionType.TRANSFER) {
+                    findExistingAccountName(toAccName, toCurrInfo.code)
+                } else ""
+                if (type == TransactionType.TRANSFER &&
+                    resolvedAccName.equals(resolvedToAccName, ignoreCase = true) &&
+                    currInfo.code == toCurrInfo.code
+                ) {
+                    skipped++
+                    continue
+                }
+
+                val catName = unescapeFormulaNeutralization(if (iCat >= 0) row.getOrNull(iCat).orEmpty() else "").trim()
+                val subName = unescapeFormulaNeutralization(if (iSub >= 0) row.getOrNull(iSub).orEmpty() else "").trim()
+                val fpCat = if (type == TransactionType.EXPENSE || type == TransactionType.INCOME) catName else ""
+                val fpSub = if (catName.isNotEmpty() && (type == TransactionType.EXPENSE || type == TransactionType.INCOME)) subName else ""
+
+                if (skipDuplicates) {
+                    val fp = fingerprint(
+                        timestamp = ts,
+                        type = type,
+                        accountName = resolvedAccName,
+                        toAccountName = resolvedToAccName,
+                        amountMinor = amtMinor,
+                        toAmountMinor = toAmtMinor,
+                        currency = currInfo.code,
+                        toCurrency = if (type == TransactionType.TRANSFER) toCurrInfo.code else null,
+                        note = note,
+                        categoryName = fpCat,
+                        subcategoryName = fpSub
+                    )
+                    val rem = existingFingerprints[fp] ?: 0
+                    if (rem > 0) {
+                        existingFingerprints[fp] = rem - 1
+                        duplicatesSkipped++
+                        skipped++
+                        continue
+                    }
+                }
+
+                val accId = ensureAccount(accName, currInfo.code)
+                val toAccId = if (type == TransactionType.TRANSFER) {
+                    val destId = ensureAccount(toAccName, toCurrInfo.code)
+                    if (destId == accId) {
+                        skipped++
+                        continue
+                    }
+                    destId
                 } else null
 
                 val kind = if (type == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
-                val catName = row.getOrNull(iCat).orEmpty().trim()
-                val subName = row.getOrNull(iSub).orEmpty().trim()
                 val catId = if (catName.isNotEmpty() && (type == TransactionType.EXPENSE || type == TransactionType.INCOME)) {
                     categoryDao.findTopLevelByName(catName, kind)?.id ?: run {
                         categoriesCreated++
@@ -456,12 +715,12 @@ class CsvManager(
                         toAmountMinor = toAmtMinor,
                         currencyCode = currInfo.code,
                         toCurrencyCode = if (type == TransactionType.TRANSFER) toCurrInfo.code else null,
-                        timestamp = parseFlexibleDateMillis(row.getOrNull(iDate).orEmpty()),
-                        note = row.getOrNull(iNote).orEmpty().trim()
+                        timestamp = ts,
+                        note = note
                     )
                 )
 
-                val rawTags = row.getOrNull(iTags).orEmpty().trim()
+                val rawTags = unescapeFormulaNeutralization(if (iTags >= 0) row.getOrNull(iTags).orEmpty() else "").trim()
                 if (rawTags.isNotEmpty()) {
                     val refs = rawTags.split(';').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { t ->
                         val tid = tagDao.findByName(t)?.id
@@ -473,13 +732,99 @@ class CsvManager(
                 }
                 imported++
             }
+
+            // Recalculate inside the same transaction for atomicity
+            ledger.recalculateBalancesInternal()
         }
 
-        ledger.recalculateBalances()
-        return CsvImportSummary(imported, skipped, accountsCreated, categoriesCreated)
+        return CsvImportSummary(
+            rowsImported = imported,
+            rowsSkipped = skipped,
+            accountsCreated = accountsCreated,
+            categoriesCreated = categoriesCreated,
+            duplicatesSkipped = duplicatesSkipped
+        )
+    }
+
+    private fun fingerprint(
+        timestamp: Long,
+        type: TransactionType,
+        accountName: String,
+        toAccountName: String,
+        amountMinor: Long,
+        toAmountMinor: Long?,
+        currency: String,
+        toCurrency: String?,
+        note: String,
+        categoryName: String = "",
+        subcategoryName: String = ""
+    ): String {
+        val dateIso = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().format(isoDateFormatter)
+        return listOf(
+            dateIso,
+            type.name,
+            accountName.trim().lowercase(Locale.ROOT),
+            toAccountName.trim().lowercase(Locale.ROOT),
+            categoryName.trim().lowercase(Locale.ROOT),
+            subcategoryName.trim().lowercase(Locale.ROOT),
+            amountMinor.toString(),
+            toAmountMinor?.toString().orEmpty(),
+            currency.uppercase(Locale.ROOT),
+            toCurrency?.uppercase(Locale.ROOT).orEmpty(),
+            note
+        ).joinToString("\u001F")
     }
 
     companion object {
+        private val FORMULA_TRIGGER_CHARS = charArrayOf(
+            '=', '+', '-', '@', '\t', '\r',
+            '\uFF1D', '\uFF0B', '\uFF0D', '\uFF20'
+        )
+
+        private fun isIgnorablePrefixChar(ch: Char): Boolean =
+            ch.isWhitespace() ||
+                ch.isISOControl() ||
+                Character.getType(ch) == Character.FORMAT.toInt()
+
+        private fun needsFormulaEscape(value: String): Boolean {
+            if (value.isEmpty()) return false
+            if (value[0] in FORMULA_TRIGGER_CHARS) return true
+            var i = 0
+            while (i < value.length && isIgnorablePrefixChar(value[i])) {
+                i++
+            }
+            return i < value.length && value[i] in FORMULA_TRIGGER_CHARS
+        }
+
+        private fun parse1MoneyType(rawType: String): TransactionType? {
+            return when (rawType.trim().lowercase(Locale.ROOT)) {
+                "transfer", "transfers", "перевод", "переводы", "تحويل", "التحويل" -> TransactionType.TRANSFER
+                "income", "доход", "доходы", "دخل", "الدخل" -> TransactionType.INCOME
+                "expense", "expenses", "расход", "расходы", "مصروف", "مصاريف", "المصروف" -> TransactionType.EXPENSE
+                else -> null
+            }
+        }
+
+        /**
+         * Neutralizes spreadsheet formula injection by prefixing risky text values with a leading apostrophe.
+         * Also escapes values whose leading apostrophe(s) precede a formula trigger so export->import is
+         * strictly bijective (lossless for notes like "'-test" or "'=literal").
+         * Never call this on numeric amount columns.
+         */
+        fun neutralizeFormula(value: String): String {
+            val afterQuotes = value.dropWhile { it == '\'' }
+            return if (needsFormulaEscape(afterQuotes)) "'$value" else value
+        }
+
+        fun unescapeFormulaNeutralization(value: String): String {
+            val afterQuotes = value.dropWhile { it == '\'' }
+            return if (value.startsWith('\'') && needsFormulaEscape(afterQuotes)) {
+                value.substring(1)
+            } else {
+                value
+            }
+        }
+
         /**
          * Splits 1Money subcategory formats like "Food (Groceries)" or "Food / Groceries".
          */
@@ -501,56 +846,85 @@ class CsvManager(
             return trimmed to null
         }
 
-        fun parseFlexibleDateMillis(raw: String): Long {
+        fun parseFlexibleDateMillisOrNull(
+            raw: String,
+            preferDayFirst: Boolean = Locale.getDefault().country != "US"
+        ): Long? {
             val s = raw.trim().removePrefix("\uFEFF")
-            if (s.isEmpty()) return System.currentTimeMillis()
+            if (s.isEmpty()) return null
             val zone = ZoneId.systemDefault()
+
+            // ISO-8601 instant / offset datetimes (e.g., 2026-10-05T14:30:00Z or +03:00)
+            runCatching { return Instant.parse(s).toEpochMilli() }
+            runCatching { return OffsetDateTime.parse(s).toInstant().toEpochMilli() }
+
+            val slashDateOrder = if (preferDayFirst) {
+                listOf("dd/MM/uuuu", "d/M/uuuu", "MM/dd/uuuu", "M/d/uuuu")
+            } else {
+                listOf("MM/dd/uuuu", "M/d/uuuu", "dd/MM/uuuu", "d/M/uuuu")
+            }
+            val slashDtOrder = if (preferDayFirst) {
+                listOf("dd/MM/uuuu H:mm:ss", "dd/MM/uuuu H:mm", "d/M/uuuu H:mm:ss", "d/M/uuuu H:mm", "M/d/uuuu H:mm:ss", "M/d/uuuu H:mm")
+            } else {
+                listOf("M/d/uuuu H:mm:ss", "M/d/uuuu H:mm", "dd/MM/uuuu H:mm:ss", "dd/MM/uuuu H:mm", "d/M/uuuu H:mm:ss", "d/M/uuuu H:mm")
+            }
+
             val dtPatterns = listOf(
-                "yyyy-MM-dd HH:mm:ss",
-                "yyyy-MM-dd'T'HH:mm:ss",
-                "yyyy-MM-dd HH:mm",
-                "yyyy-MM-dd'T'HH:mm",
-                "M/d/yyyy H:mm:ss",
-                "M/d/yyyy H:mm",
-                "dd.MM.yyyy H:mm:ss",
-                "d.M.yyyy H:mm:ss",
-                "d.M.yyyy H:mm",
-                "yyyy/MM/dd H:mm:ss",
-                "yyyy/MM/dd H:mm",
-                "dd/MM/yyyy H:mm:ss",
-                "dd/MM/yyyy H:mm"
-            )
+                "uuuu-MM-dd HH:mm:ss",
+                "uuuu-MM-dd'T'HH:mm:ss",
+                "uuuu-MM-dd HH:mm",
+                "uuuu-MM-dd'T'HH:mm",
+                "uuuu/MM/dd H:mm:ss",
+                "uuuu/MM/dd H:mm",
+                "dd.MM.uuuu H:mm:ss",
+                "dd.MM.uuuu H:mm",
+                "d.M.uuuu H:mm:ss",
+                "d.M.uuuu H:mm"
+            ) + slashDtOrder
+
             for (pat in dtPatterns) {
                 runCatching {
-                    val ldt = LocalDateTime.parse(s, DateTimeFormatter.ofPattern(pat))
+                    val fmt = DateTimeFormatter.ofPattern(pat, Locale.US).withResolverStyle(ResolverStyle.STRICT)
+                    val ldt = LocalDateTime.parse(s, fmt)
                     return ldt.atZone(zone).toInstant().toEpochMilli()
                 }
             }
-            val dateToken = s.substringBefore(' ').substringBefore('T')
+
+            // Only parse date-only token if there is no trailing invalid time part
+            val hasTimeSeparator = ' ' in s || 'T' in s
+            if (hasTimeSeparator) return null
+
             val datePatterns = listOf(
-                "yyyy-MM-dd",
-                "M/d/yyyy",
-                "MM/dd/yyyy",
-                "dd.MM.yyyy",
-                "d.M.yyyy",
-                "yyyy/MM/dd",
-                "dd/MM/yyyy"
-            )
+                "uuuu-MM-dd",
+                "uuuu/MM/dd",
+                "dd.MM.uuuu",
+                "d.M.uuuu"
+            ) + slashDateOrder
+
             for (pat in datePatterns) {
                 runCatching {
-                    val ld = LocalDate.parse(dateToken, DateTimeFormatter.ofPattern(pat))
+                    val fmt = DateTimeFormatter.ofPattern(pat, Locale.US).withResolverStyle(ResolverStyle.STRICT)
+                    val ld = LocalDate.parse(s, fmt)
                     return ld.atStartOfDay(zone).toInstant().toEpochMilli()
                 }
             }
-            return System.currentTimeMillis()
+            return null
         }
 
-        fun parseCsv(text: String): List<List<String>> {
+        fun parseFlexibleDateMillis(raw: String): Long =
+            parseFlexibleDateMillisOrNull(raw) ?: throw IllegalArgumentException("Invalid date: $raw")
+
+        fun parseCsvStrict(text: String): List<List<String>> = parseCsvInternal(text, strict = true)
+
+        fun parseCsv(text: String): List<List<String>> = parseCsvInternal(text, strict = false)
+
+        private fun parseCsvInternal(text: String, strict: Boolean): List<List<String>> {
             val clean = text.removePrefix("\uFEFF")
             val rows = mutableListOf<List<String>>()
             val currentRow = mutableListOf<String>()
             val field = StringBuilder()
             var inQuotes = false
+            var afterClosingQuote = false
             var i = 0
             while (i < clean.length) {
                 val ch = clean[i]
@@ -561,42 +935,65 @@ class CsvManager(
                             i++
                         } else {
                             inQuotes = false
+                            afterClosingQuote = true
                         }
                     } else {
                         field.append(ch)
                     }
                 } else {
                     when (ch) {
-                        '"' -> inQuotes = true
+                        '"' -> {
+                            if (afterClosingQuote && strict) {
+                                throw IllegalArgumentException("Unexpected character after closing quote in CSV")
+                            }
+                            // Only start quoted mode at the beginning of a field (RFC 4180)
+                            if (field.isEmpty() && !afterClosingQuote) {
+                                inQuotes = true
+                            } else {
+                                field.append('"')
+                            }
+                        }
                         ',' -> {
+                            afterClosingQuote = false
                             currentRow.add(field.toString())
                             field.clear()
                         }
                         '\r' -> {
-                            // handled on \n or standalone
                             if (i + 1 < clean.length && clean[i + 1] == '\n') i++
+                            afterClosingQuote = false
                             currentRow.add(field.toString())
                             field.clear()
                             rows.add(currentRow.toList())
                             currentRow.clear()
                         }
                         '\n' -> {
+                            afterClosingQuote = false
                             currentRow.add(field.toString())
                             field.clear()
                             rows.add(currentRow.toList())
                             currentRow.clear()
                         }
-                        else -> field.append(ch)
+                        else -> {
+                            if (afterClosingQuote && strict) {
+                                throw IllegalArgumentException("Unexpected character after closing quote in CSV")
+                            }
+                            field.append(ch)
+                        }
                     }
                 }
                 i++
             }
-            if (field.isNotEmpty() || currentRow.isNotEmpty()) {
+            if (inQuotes && strict) {
+                throw IllegalArgumentException("Unclosed quoted field in CSV")
+            }
+            if (field.isNotEmpty() || currentRow.isNotEmpty() || afterClosingQuote) {
                 currentRow.add(field.toString())
                 rows.add(currentRow.toList())
             }
             return rows
         }
+
+        private fun escapeCsvText(value: String): String = escapeCsv(neutralizeFormula(value))
 
         private fun escapeCsv(value: String): String {
             return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {

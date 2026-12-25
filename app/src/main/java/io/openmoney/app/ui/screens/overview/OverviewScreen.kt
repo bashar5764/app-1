@@ -35,13 +35,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openmoney.app.R
 import io.openmoney.app.core.money.CurrencyInfo
@@ -58,6 +61,7 @@ import io.openmoney.app.ui.components.NetFlowLineChart
 import io.openmoney.app.ui.components.PeriodSelectorBar
 import io.openmoney.app.ui.theme.IconsCatalog
 import io.openmoney.app.ui.theme.LocalFinanceColors
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,32 +74,46 @@ fun OverviewScreen(
     sixMonthTrends: List<TrendBucket>,
     baseCurrency: CurrencyInfo,
     privacyMode: Boolean,
+    isExportingPdf: Boolean = false,
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onSelectPeriodType: (PeriodType) -> Unit,
     onExportPdfReport: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
-    var breakdownKind by remember { mutableStateOf(CategoryKind.EXPENSE) }
-    var expandedCategoryId by remember { mutableStateOf<Long?>(null) }
+    val locale = LocalConfiguration.current.locales[0]
+    var breakdownKindName by rememberSaveable { mutableStateOf(CategoryKind.EXPENSE.name) }
+    val breakdownKind = remember(breakdownKindName) {
+        CategoryKind.entries.firstOrNull { it.name == breakdownKindName } ?: CategoryKind.EXPENSE
+    }
+    var expandedCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val activeBreakdown = if (breakdownKind == CategoryKind.EXPENSE) expenseBreakdown else incomeBreakdown
     val activeTotal = if (breakdownKind == CategoryKind.EXPENSE) periodExpenseMinor else periodIncomeMinor
-    val netFlow = periodIncomeMinor - periodExpenseMinor
+    val netFlow = java.math.BigInteger.valueOf(periodIncomeMinor)
+        .subtract(java.math.BigInteger.valueOf(periodExpenseMinor))
+        .coerceIn(java.math.BigInteger.valueOf(Long.MIN_VALUE), java.math.BigInteger.valueOf(Long.MAX_VALUE))
+        .toLong()
 
     val donutSlices = remember(activeBreakdown) {
         activeBreakdown.map {
             DonutSlice(
                 id = it.category.id,
                 label = it.category.name,
-                value = it.amountBaseMinor.toFloat(),
+                value = it.amountBaseMinor.toDouble(),
                 color = Color(it.category.colorHex)
             )
         }
     }
 
     val netPoints = remember(sixMonthTrends) {
-        sixMonthTrends.map { it.label to (it.incomeBaseMinor - it.expenseBaseMinor) }
+        sixMonthTrends.map {
+            val net = java.math.BigInteger.valueOf(it.incomeBaseMinor)
+                .subtract(java.math.BigInteger.valueOf(it.expenseBaseMinor))
+                .coerceIn(java.math.BigInteger.valueOf(Long.MIN_VALUE), java.math.BigInteger.valueOf(Long.MAX_VALUE))
+                .toLong()
+            it.label to net
+        }
     }
 
     LazyColumn(
@@ -103,7 +121,7 @@ fun OverviewScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
+        item(key = "period_bar") {
             PeriodSelectorBar(
                 period = period,
                 onPrevious = onPreviousPeriod,
@@ -113,7 +131,7 @@ fun OverviewScreen(
         }
 
         // Cash Flow Summary Card + Export PDF Button
-        item {
+        item(key = "cashflow_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -125,11 +143,22 @@ fun OverviewScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.cashflow), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        FilledTonalButton(onClick = onExportPdfReport) {
+                        Text(
+                            stringResource(R.string.cashflow),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = onExportPdfReport,
+                            enabled = !isExportingPdf
+                        ) {
                             Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.export_pdf_report))
+                            Text(stringResource(R.string.export_pdf_report), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Row(
@@ -138,19 +167,19 @@ fun OverviewScreen(
                     ) {
                         SummaryStat(
                             label = stringResource(R.string.income),
-                            value = MoneyMath.format(periodIncomeMinor, baseCurrency, privacyHidden = privacyMode),
+                            value = MoneyMath.formatBidi(periodIncomeMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                             color = financeColors.income,
                             modifier = Modifier.weight(1f)
                         )
                         SummaryStat(
                             label = stringResource(R.string.expense),
-                            value = MoneyMath.format(periodExpenseMinor, baseCurrency, privacyHidden = privacyMode),
+                            value = MoneyMath.formatBidi(periodExpenseMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                             color = financeColors.expense,
                             modifier = Modifier.weight(1f)
                         )
                         SummaryStat(
                             label = stringResource(R.string.net_cashflow),
-                            value = MoneyMath.format(netFlow, baseCurrency, showSign = true, privacyHidden = privacyMode),
+                            value = MoneyMath.formatBidi(netFlow, baseCurrency, showSign = true, privacyHidden = privacyMode, locale = locale),
                             color = if (netFlow >= 0L) financeColors.income else financeColors.expense,
                             modifier = Modifier.weight(1f)
                         )
@@ -160,7 +189,7 @@ fun OverviewScreen(
         }
 
         // Interactive Category Donut + Subcategory Drilldown
-        item {
+        item(key = "donut_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -174,24 +203,24 @@ fun OverviewScreen(
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
                             selected = breakdownKind == CategoryKind.EXPENSE,
-                            onClick = { breakdownKind = CategoryKind.EXPENSE },
+                            onClick = { breakdownKindName = CategoryKind.EXPENSE.name },
                             shape = SegmentedButtonDefaults.itemShape(0, 2)
                         ) {
                             Text(
                                 stringResource(R.string.spending_by_category),
                                 maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         SegmentedButton(
                             selected = breakdownKind == CategoryKind.INCOME,
-                            onClick = { breakdownKind = CategoryKind.INCOME },
+                            onClick = { breakdownKindName = CategoryKind.INCOME.name },
                             shape = SegmentedButtonDefaults.itemShape(1, 2)
                         ) {
                             Text(
                                 stringResource(R.string.income_by_category),
                                 maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -200,7 +229,7 @@ fun OverviewScreen(
                         centerTitle = stringResource(
                             if (breakdownKind == CategoryKind.EXPENSE) R.string.expense else R.string.income
                         ),
-                        centerAmount = MoneyMath.format(activeTotal, baseCurrency, privacyHidden = privacyMode),
+                        centerAmount = MoneyMath.formatBidi(activeTotal, baseCurrency, privacyHidden = privacyMode, locale = locale),
                         centerAmountColor = if (breakdownKind == CategoryKind.EXPENSE) financeColors.expense else financeColors.income
                     )
                 }
@@ -247,16 +276,16 @@ fun OverviewScreen(
                                 row.category.name,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${(row.shareFraction * 100).toInt()}%",
+                                "${(row.shareFraction * 100.0).roundToInt()}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
-                            text = MoneyMath.format(row.amountBaseMinor, baseCurrency, privacyHidden = privacyMode),
+                            text = MoneyMath.formatBidi(row.amountBaseMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                             fontWeight = FontWeight.Bold
                         )
                         if (row.subcategories.isNotEmpty()) {
@@ -277,9 +306,15 @@ fun OverviewScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(sub.name, style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        MoneyMath.format(subMinor, baseCurrency, privacyHidden = privacyMode),
+                                        sub.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        MoneyMath.formatBidi(subMinor, baseCurrency, privacyHidden = privacyMode, locale = locale),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -292,7 +327,7 @@ fun OverviewScreen(
         }
 
         // 6-Month Income vs Expense Trend
-        item {
+        item(key = "trend_bar") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -306,7 +341,7 @@ fun OverviewScreen(
         }
 
         // Net Flow Trend Line
-        item {
+        item(key = "trend_line") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -334,7 +369,7 @@ private fun SummaryStat(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = value,
@@ -342,7 +377,7 @@ private fun SummaryStat(
             fontWeight = FontWeight.Bold,
             color = color,
             maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

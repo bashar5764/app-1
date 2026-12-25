@@ -24,9 +24,14 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import io.openmoney.app.MainActivity
+import io.openmoney.app.R
 
 class QuickAddWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val expenseLabel = runCatching { context.getString(R.string.widget_action_expense) }.getOrDefault("- Expense")
+        val incomeLabel = runCatching { context.getString(R.string.widget_action_income) }.getOrDefault("+ Income")
+        val moveLabel = runCatching { context.getString(R.string.widget_action_transfer) }.getOrDefault("⇄ Move")
+
         val expenseIntent = Intent(context, MainActivity::class.java).apply { action = MainActivity.ACTION_QUICK_EXPENSE }
         val incomeIntent = Intent(context, MainActivity::class.java).apply { action = MainActivity.ACTION_QUICK_INCOME }
         val transferIntent = Intent(context, MainActivity::class.java).apply { action = MainActivity.ACTION_QUICK_TRANSFER }
@@ -42,7 +47,7 @@ class QuickAddWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "- Expense",
+                        text = expenseLabel,
                         modifier = GlanceModifier
                             .defaultWeight()
                             .background(GlanceTheme.colors.errorContainer)
@@ -53,7 +58,7 @@ class QuickAddWidget : GlanceAppWidget() {
                     )
                     Spacer(GlanceModifier.width(8.dp))
                     Text(
-                        text = "+ Income",
+                        text = incomeLabel,
                         modifier = GlanceModifier
                             .defaultWeight()
                             .background(GlanceTheme.colors.primaryContainer)
@@ -64,7 +69,7 @@ class QuickAddWidget : GlanceAppWidget() {
                     )
                     Spacer(GlanceModifier.width(8.dp))
                     Text(
-                        text = "⇄ Move",
+                        text = moveLabel,
                         modifier = GlanceModifier
                             .defaultWeight()
                             .background(GlanceTheme.colors.secondaryContainer)

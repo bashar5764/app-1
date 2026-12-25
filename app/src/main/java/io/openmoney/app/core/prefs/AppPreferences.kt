@@ -33,9 +33,18 @@ data class UserPreferences(
     val autoBackupTreeUri: String = "",
     val autoBackupRetention: Int = 7,
     val autoBackupEnabled: Boolean = false,
-    val defaultAccountId: Long = 0L
+    val defaultAccountId: Long = 0L,
+    val pinFailedAttempts: Int = 0,
+    val pinLockoutUntilMillis: Long = 0L
 ) {
     val isPinLockEnabled: Boolean get() = pinHash.isNotEmpty() && pinSalt.isNotEmpty()
+    fun isPinLockedOut(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (pinLockoutUntilMillis <= nowMillis) return false
+        val remaining = runCatching {
+            Math.subtractExact(pinLockoutUntilMillis, nowMillis)
+        }.getOrDefault(Long.MAX_VALUE)
+        return remaining in 1L..AppPreferences.MAX_LOCKOUT_MILLIS
+    }
 }
 
 class AppPreferences(private val context: Context) {
@@ -56,6 +65,8 @@ class AppPreferences(private val context: Context) {
         val AUTO_BACKUP_RETENTION = intPreferencesKey("auto_backup_retention")
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val DEFAULT_ACCOUNT_ID = longPreferencesKey("default_account_id")
+        val PIN_FAILED_ATTEMPTS = intPreferencesKey("pin_failed_attempts")
+        val PIN_LOCKOUT_UNTIL_MILLIS = longPreferencesKey("pin_lockout_until_millis")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs: Preferences ->
@@ -77,7 +88,9 @@ class AppPreferences(private val context: Context) {
             autoBackupTreeUri = prefs[Keys.AUTO_BACKUP_TREE_URI] ?: "",
             autoBackupRetention = (prefs[Keys.AUTO_BACKUP_RETENTION] ?: 7).coerceIn(1, 50),
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: false,
-            defaultAccountId = prefs[Keys.DEFAULT_ACCOUNT_ID] ?: 0L
+            defaultAccountId = prefs[Keys.DEFAULT_ACCOUNT_ID] ?: 0L,
+            pinFailedAttempts = (prefs[Keys.PIN_FAILED_ATTEMPTS] ?: 0).coerceAtLeast(0),
+            pinLockoutUntilMillis = (prefs[Keys.PIN_LOCKOUT_UNTIL_MILLIS] ?: 0L).coerceAtLeast(0L)
         )
     }
 
@@ -122,6 +135,8 @@ class AppPreferences(private val context: Context) {
             it[Keys.PIN_HASH] = hash
             it[Keys.PIN_SALT] = salt
             it[Keys.PIN_LENGTH] = length.coerceIn(4, 6)
+            it[Keys.PIN_FAILED_ATTEMPTS] = 0
+            it[Keys.PIN_LOCKOUT_UNTIL_MILLIS] = 0L
         }
     }
 
@@ -131,6 +146,28 @@ class AppPreferences(private val context: Context) {
             it[Keys.PIN_SALT] = ""
             it[Keys.PIN_LENGTH] = 4
             it[Keys.BIOMETRIC_ENABLED] = false
+            it[Keys.PIN_FAILED_ATTEMPTS] = 0
+            it[Keys.PIN_LOCKOUT_UNTIL_MILLIS] = 0L
+        }
+    }
+
+    suspend fun recordFailedPinAttempt(nowMillis: Long = System.currentTimeMillis()): Pair<Int, Long> {
+        var newAttempts = 0
+        var lockoutUntil = 0L
+        context.dataStore.edit { prefs ->
+            val currentAttempts = (prefs[Keys.PIN_FAILED_ATTEMPTS] ?: 0).coerceAtLeast(0)
+            newAttempts = if (currentAttempts < Int.MAX_VALUE) currentAttempts + 1 else Int.MAX_VALUE
+            lockoutUntil = computeLockoutUntilMillis(newAttempts, nowMillis)
+            prefs[Keys.PIN_FAILED_ATTEMPTS] = newAttempts
+            prefs[Keys.PIN_LOCKOUT_UNTIL_MILLIS] = lockoutUntil
+        }
+        return newAttempts to lockoutUntil
+    }
+
+    suspend fun resetPinLockout() {
+        context.dataStore.edit {
+            it[Keys.PIN_FAILED_ATTEMPTS] = 0
+            it[Keys.PIN_LOCKOUT_UNTIL_MILLIS] = 0L
         }
     }
 
@@ -148,5 +185,28 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setDefaultAccountId(accountId: Long) {
         context.dataStore.edit { it[Keys.DEFAULT_ACCOUNT_ID] = accountId }
+    }
+
+    companion object {
+        const val MAX_LOCKOUT_MILLIS = 300_000L
+
+        /**
+         * Exponential lockout cooldown after consecutive failed PIN attempts:
+         * - 1..4 attempts: no lockout (0)
+         * - 5 attempts: 30s
+         * - 6 attempts: 60s
+         * - 7 attempts: 120s
+         * - 8+ attempts: 300s cap (5 minutes)
+         */
+        fun computeLockoutUntilMillis(failedAttempts: Int, nowMillis: Long): Long {
+            if (failedAttempts < 5) return 0L
+            val durationMs = when (failedAttempts) {
+                5 -> 30_000L
+                6 -> 60_000L
+                7 -> 120_000L
+                else -> MAX_LOCKOUT_MILLIS
+            }
+            return if (nowMillis > Long.MAX_VALUE - durationMs) Long.MAX_VALUE else nowMillis + durationMs
+        }
     }
 }
